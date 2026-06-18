@@ -1,22 +1,33 @@
 <?php
-session_start();
-ini_set('display_errors', 1);
-ini_set('display_startup_errors', 1);
-error_reporting(E_ALL);
+/**
+ * Register Backend - /backend/api/auth/register.php
+ * 
+ * CRITICAL: No output before session_start() or headers!
+ */
 
-// Correct path to database.php
+// ═══════════════════════════════════════════════════════════════
+// MUST be first line - no output before this!
+// ═══════════════════════════════════════════════════════════════
+if (session_status() !== PHP_SESSION_ACTIVE) {
+    session_start();
+}
+
+// Database connection
 require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/../../../router/Router.php';
 
-// Detect if the request expects JSON (e.g., AJAX or API call)
+// Detect request type
 $expects_json = strpos($_SERVER['HTTP_ACCEPT'] ?? '', 'application/json') !== false
                 || isset($_SERVER['HTTP_X_REQUESTED_WITH']);
 
 $errors = [];
 $old_input = [];
-$user_id = null;
-$token = null;
 
+// ═══════════════════════════════════════════════════════════════
+// Process POST request
+// ═══════════════════════════════════════════════════════════════
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    
     // Store old input for form repopulation
     $old_input = [
         'full_name' => $_POST['full_name'] ?? '',
@@ -25,7 +36,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         'role' => $_POST['role'] ?? 'customer'
     ];
 
-    // ===== VALIDATION =====
+    // Extract and sanitize inputs
     $full_name = trim($_POST['full_name'] ?? '');
     $phone = trim($_POST['phone'] ?? '');
     $email = trim($_POST['email'] ?? '');
@@ -34,6 +45,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $agree_terms = isset($_POST['agree_terms']) && $_POST['agree_terms'] == 1;
     $role = $_POST['role'] ?? 'customer';
 
+    // ─────────────────────────────────────────────────────────
+    // Validation
+    // ─────────────────────────────────────────────────────────
+    
     // Validate full name
     if (empty($full_name)) {
         $errors['full_name'] = 'Full name is required';
@@ -85,7 +100,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $errors['role'] = 'Invalid role selected';
     }
 
-    // ===== CHECK IF EMAIL EXISTS =====
+    // ─────────────────────────────────────────────────────────
+    // Check if email exists (only if no email validation errors)
+    // ─────────────────────────────────────────────────────────
     if (empty($errors['email'])) {
         $check_stmt = $mysqli->prepare('SELECT id FROM users WHERE email = ?');
         if ($check_stmt) {
@@ -101,12 +118,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    // ===== INSERT USER IF NO ERRORS =====
+    // ─────────────────────────────────────────────────────────
+    // Insert user if validation passed
+    // ─────────────────────────────────────────────────────────
     if (empty($errors)) {
         $hashed_password = password_hash($password, PASSWORD_BCRYPT);
         $created_at = date('Y-m-d H:i:s');
 
-        // Use password_hash column (matches your schema)
         $insert_stmt = $mysqli->prepare(
             'INSERT INTO users (full_name, email, phone, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?, ?)'
         );
@@ -116,8 +134,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             if ($insert_stmt->execute()) {
                 $user_id = $mysqli->insert_id;
-
-                // Create a simple token (in production, use JWT)
                 $token = bin2hex(random_bytes(32));
 
                 // Store in session
@@ -128,55 +144,56 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     'role' => $role
                 ];
                 $_SESSION['kl_token'] = $token;
+                $_SESSION['success_message'] = 'Account created successfully! Please sign in.';
 
-                // Redirect to single Dashboard with role-based access control
-                $redirect = '../Dashboard.php';
-
-                // After successful registration
+                // ✅ REDIRECT TO SIGNIN (not dashboard)
                 if ($expects_json) {
                     header('Content-Type: application/json');
                     echo json_encode([
                         'success' => true,
-                        'data' => [
-                            'token' => $token,
-                            'user' => $_SESSION['kl_user'],
-                            'redirect' => $redirect
-                        ]
+                        'message' => 'Account created successfully!',
+                        'redirect' => Router::makeRedirectUrl('auth.signin')
                     ]);
                     exit();
                 } else {
-                    // Set success message
-                    $_SESSION['success_message'] = 'Account created successfully! Welcome to SkillBridge.';
-                    header('Location: ' . $redirect);
+                    // 302 redirect - tells browser to fetch new page
+                    header('Location: ' . Router::makeRedirectUrl('auth.signin'), true, 302);
                     exit();
                 }
             } else {
-                $errors['general'] = 'Error creating account. Please try again.';
+                $errors['general'] = 'Error creating account: ' . $mysqli->error;
             }
             $insert_stmt->close();
         } else {
-            $errors['general'] = 'Database error. Please try again.';
+            $errors['general'] = 'Database error: ' . $mysqli->error;
         }
     }
 
-    // ===== HANDLE ERRORS =====
+    // ─────────────────────────────────────────────────────────
+    // Handle validation errors
+    // ─────────────────────────────────────────────────────────
     if (!empty($errors)) {
         if ($expects_json) {
             header('Content-Type: application/json');
             http_response_code(422);
-            echo json_encode(['success' => false, 'errors' => $errors]);
+            echo json_encode([
+                'success' => false,
+                'errors' => $errors
+            ]);
             exit();
         } else {
-            // Store in session for form repopulation
+            // Store errors in session and redirect back to signup
             $_SESSION['reg_errors'] = $errors;
             $_SESSION['reg_old'] = $old_input;
-            header('Location: ' . $_SERVER['HTTP_REFERER'] ?? './signup.php');
+            header('Location: ' . Router::makeRedirectUrl('auth.signup'), true, 302);
             exit();
         }
     }
 }
 
-// Retrieve errors/old input from session if returning from form submission
+// ═══════════════════════════════════════════════════════════════
+// Retrieve errors from session if returning from form
+// ═══════════════════════════════════════════════════════════════
 if (isset($_SESSION['reg_errors'])) {
     $errors = $_SESSION['reg_errors'];
     $old_input = $_SESSION['reg_old'] ?? [];
