@@ -1,13 +1,18 @@
+<?php
+require_once __DIR__ . '/../router/Router.php';
+
+$home_url = Router::route('home');
+$signin_url = Router::route('auth.signin');
+$signup_url = Router::route('auth.signup');
+$customer_bookings_path = Router::getRouteMap()['customer.bookings'];
+?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>KonnectLocal - Trusted local services</title>
-    
-    <!-- Tailwind CSS -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    
+    <link href="/KonnectLocal/frontend/assets/css/output.css" rel="stylesheet">
     <!-- Lucide Icons -->
     <script src="https://unpkg.com/lucide@latest"></script>
     
@@ -34,7 +39,7 @@
             <div class="flex justify-between items-center h-16">
                 <!-- Logo -->
                 <div class="flex-shrink-0">
-                    <a href="/" class="text-2xl font-bold text-green-600">KonnectLocal</a>
+                    <a href="<?= htmlspecialchars($home_url) ?>" class="text-2xl font-bold text-green-600">KonnectLocal</a>
                 </div>
                 
                 <!-- Desktop Navigation Links -->
@@ -46,8 +51,8 @@
                 
                 <!-- Auth Buttons -->
                 <div class="hidden md:flex items-center space-x-4">
-                    <a href="login.html" class="text-gray-700 hover:text-green-600 transition">Sign In</a>
-                    <a href="register.html" class="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 transition">Sign Up</a>
+                    <a href="<?= htmlspecialchars($signin_url) ?>" class="text-gray-700 hover:text-green-600 transition">Sign In</a>
+                    <a href="<?= htmlspecialchars($signup_url) ?>" class="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 transition">Sign Up</a>
                 </div>
                 
                 <!-- Mobile menu button -->
@@ -67,8 +72,8 @@
             <a href="#" class="block py-2 text-gray-700 hover:text-green-600">How It Works</a>
             <a href="#" class="block py-2 text-gray-700 hover:text-green-600">Help</a>
             <hr class="my-2">
-            <a href="login.html" class="block py-2 text-gray-700 hover:text-green-600">Sign In</a>
-            <a href="register.html" class="block py-2 bg-green-600 text-white text-center rounded-lg hover:bg-green-700">Sign Up</a>
+            <a href="<?= htmlspecialchars($signin_url) ?>" class="block py-2 text-gray-700 hover:text-green-600">Sign In</a>
+            <a href="<?= htmlspecialchars($signup_url) ?>" class="block py-2 bg-green-600 text-white text-center rounded-lg hover:bg-green-700">Sign Up</a>
         </div>
     </nav>
 
@@ -302,13 +307,17 @@
             });
         });
         
-        // "Book now" buttons – for demo, redirect to signup/login (or a booking page)
+        // "Book now" buttons – use router redirect flow
+        function encodeRoute(route) {
+            return encodeURIComponent(btoa(unescape(encodeURIComponent(route))));
+        }
+
         document.querySelectorAll('.book-btn').forEach(btn => {
             btn.addEventListener('click', (e) => {
                 const proName = btn.getAttribute('data-pro');
-                // You can redirect to a booking page or show a modal.
-                // For now, we'll go to login page with a return URL.
-                window.location.href = `login.html?redirect=booking&pro=${encodeURIComponent(proName)}`;
+                const target = `<?= htmlspecialchars($customer_bookings_path, ENT_QUOTES) ?>?pro=${encodeURIComponent(proName)}`;
+                const encodedTarget = encodeRoute(target);
+                window.location.href = `/KonnectLocal/router/redirect.php?to=${encodedTarget}`;
             });
         });
     </script>

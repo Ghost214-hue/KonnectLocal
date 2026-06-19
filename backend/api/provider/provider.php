@@ -1,0 +1,543 @@
+<?php
+
+if (session_status() !== PHP_SESSION_ACTIVE) {
+    session_start();
+}
+
+require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/../../../router/Router.php';
+
+function provider_require_provider(): array
+{
+    if (!isset($_SESSION['kl_user'])) {
+        header('Location: ' . Router::makeSignInUrl(Router::getRouteMap()['provider.dashboard']));
+        exit();
+    }
+
+    if (($_SESSION['kl_user']['role'] ?? '') !== 'provider') {
+        header('Location: ' . Router::makeRedirectUrl(Router::getRoleDashboard($_SESSION['kl_user']['role'] ?? null)));
+        exit();
+    }
+
+    return $_SESSION['kl_user'];
+}
+
+function provider_table_exists(mysqli $mysqli, string $table): bool
+{
+    static $cache = [];
+    if (array_key_exists($table, $cache)) {
+        return $cache[$table];
+    }
+
+    $stmt = $mysqli->prepare(
+        'SELECT COUNT(*) AS found
+         FROM information_schema.TABLES
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?'
+    );
+    if (!$stmt) {
+        return $cache[$table] = false;
+    }
+
+    $stmt->bind_param('s', $table);
+    $stmt->execute();
+    $result = $stmt->get_result();
+    $row = $result ? $result->fetch_assoc() : null;
+    $exists = (int) ($row['found'] ?? 0) > 0;
+    $stmt->close();
+
+    return $cache[$table] = $exists;
+}
+
+function provider_column_exists(mysqli $mysqli, string $table, string $column): bool
+{
+    static $cache = [];
+    $key = $table . '.' . $column;
+    if (array_key_exists($key, $cache)) {
+        return $cache[$key];
+    }
+
+    if (!provider_table_exists($mysqli, $table)) {
+        return $cache[$key] = false;
+    }
+
+    $stmt = $mysqli->prepare(
+        'SELECT COUNT(*) AS found
+         FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?'
+    );
+    if (!$stmt) {
+        return $cache[$key] = false;
+    }
+
+    $stmt->bind_param('ss', $table, $column);
+    $stmt->execute();
+    $result = $stmt->get_result();
+    $row = $result ? $result->fetch_assoc() : null;
+    $exists = (int) ($row['found'] ?? 0) > 0;
+    $stmt->close();
+
+    return $cache[$key] = $exists;
+}
+
+function provider_first_existing_column(mysqli $mysqli, string $table, array $columns): ?string
+{
+    foreach ($columns as $column) {
+        if (provider_column_exists($mysqli, $table, $column)) {
+            return $column;
+        }
+    }
+
+    return null;
+}
+
+function provider_sql_column(mysqli $mysqli, string $table, string $alias, array $columns, string $as, string $fallback = "''"): string
+{
+    $column = provider_first_existing_column($mysqli, $table, $columns);
+    if ($column === null) {
+        return "{$fallback} AS {$as}";
+    }
+
+    return "{$alias}.`{$column}` AS {$as}";
+}
+
+function provider_fetch_all(mysqli_stmt $stmt): array
+{
+    if (!$stmt->execute()) {
+        return [];
+    }
+
+    $result = $stmt->get_result();
+    return $result ? $result->fetch_all(MYSQLI_ASSOC) : [];
+}
+
+function provider_status_pill(string $status): string
+{
+    return in_array($status, ['pending', 'accepted', 'completed', 'rejected', 'disputed'], true)
+        ? 'pill-' . $status
+        : 'pill-pending';
+}
+
+function provider_money(float $amount): string
+{
+    return 'Ksh ' . number_format($amount, $amount == floor($amount) ? 0 : 2);
+}
+
+function provider_get_user(mysqli $mysqli, int $provider_id): array
+{
+    if (!provider_table_exists($mysqli, 'users')) {
+        return $_SESSION['kl_user'] ?? [];
+    }
+
+    $stmt = $mysqli->prepare('SELECT * FROM users WHERE id = ? LIMIT 1');
+    if (!$stmt) {
+        return $_SESSION['kl_user'] ?? [];
+    }
+
+    $stmt->bind_param('i', $provider_id);
+    $rows = provider_fetch_all($stmt);
+    $stmt->close();
+
+    return $rows[0] ?? ($_SESSION['kl_user'] ?? []);
+}
+
+function provider_get_bookings(mysqli $mysqli, int $provider_id, int $limit = 30): array
+{
+    if (!provider_table_exists($mysqli, 'bookings') || !provider_column_exists($mysqli, 'bookings', 'provider_id')) {
+        return [];
+    }
+
+    $booking_date = provider_sql_column($mysqli, 'bookings', 'b', ['booking_date', 'scheduled_date', 'date', 'created_at'], 'booking_date', 'NULL');
+    $booking_time = provider_sql_column($mysqli, 'bookings', 'b', ['booking_time', 'scheduled_time', 'time'], 'booking_time', 'NULL');
+    $status = provider_sql_column($mysqli, 'bookings', 'b', ['status'], 'status', "'pending'");
+    $total_amount = provider_sql_column($mysqli, 'bookings', 'b', ['total_amount', 'amount', 'price'], 'total_amount', '0');
+    $payment_status = provider_sql_column($mysqli, 'bookings', 'b', ['payment_status'], 'payment_status', "'unpaid'");
+    $customer_id = provider_first_existing_column($mysqli, 'bookings', ['customer_id', 'user_id']);
+    $order_column = provider_first_existing_column($mysqli, 'bookings', ['created_at', 'booking_date', 'scheduled_date', 'id']) ?? 'id';
+
+    $customer_select = "'Customer' AS customer_name, '' AS customer_email";
+    $join = '';
+    if ($customer_id !== null && provider_table_exists($mysqli, 'users')) {
+        $customer_select = "COALESCE(u.full_name, 'Customer') AS customer_name, COALESCE(u.email, '') AS customer_email";
+        $join = "LEFT JOIN users u ON u.id = b.`{$customer_id}`";
+    }
+
+    $stmt = $mysqli->prepare(
+        "SELECT b.id, {$booking_date}, {$booking_time}, {$status}, {$total_amount}, {$payment_status},
+                {$customer_select}
+         FROM bookings b
+         {$join}
+         WHERE b.provider_id = ?
+         ORDER BY b.`{$order_column}` DESC
+         LIMIT ?"
+    );
+    if (!$stmt) {
+        return [];
+    }
+
+    $stmt->bind_param('ii', $provider_id, $limit);
+    $rows = provider_fetch_all($stmt);
+    $stmt->close();
+
+    return $rows;
+}
+
+function provider_get_services(mysqli $mysqli, int $provider_id): array
+{
+    if (!provider_table_exists($mysqli, 'services')) {
+        return [];
+    }
+
+    $provider_column = provider_first_existing_column($mysqli, 'services', ['provider_id', 'user_id']);
+    if ($provider_column === null) {
+        return [];
+    }
+
+    $order_column = provider_first_existing_column($mysqli, 'services', ['created_at', 'id']) ?? $provider_column;
+    $stmt = $mysqli->prepare("SELECT * FROM services WHERE `{$provider_column}` = ? ORDER BY `{$order_column}` DESC");
+    if (!$stmt) {
+        return [];
+    }
+
+    $stmt->bind_param('i', $provider_id);
+    $rows = provider_fetch_all($stmt);
+    $stmt->close();
+
+    foreach ($rows as &$row) {
+        if (!isset($row['status']) && array_key_exists('is_active', $row)) {
+            $row['status'] = (int) $row['is_active'] === 1 ? 'active' : 'inactive';
+        }
+    }
+    unset($row);
+
+    return $rows;
+}
+
+function provider_service_value(array $service, array $keys, string $fallback = 'Not set'): string
+{
+    foreach ($keys as $key) {
+        if (isset($service[$key]) && trim((string) $service[$key]) !== '') {
+            return (string) $service[$key];
+        }
+    }
+
+    return $fallback;
+}
+
+function provider_get_reviews(mysqli $mysqli, int $provider_id): array
+{
+    if (!provider_table_exists($mysqli, 'reviews')) {
+        return [];
+    }
+
+    $reviewee_column = provider_first_existing_column($mysqli, 'reviews', ['reviewee_id', 'provider_id']);
+    if ($reviewee_column === null) {
+        return [];
+    }
+
+    $reviewer_column = provider_first_existing_column($mysqli, 'reviews', ['reviewer_id', 'customer_id', 'user_id']);
+    $rating = provider_sql_column($mysqli, 'reviews', 'r', ['rating'], 'rating', '0');
+    $comment = provider_sql_column($mysqli, 'reviews', 'r', ['comment', 'review_text', 'message'], 'comment', "''");
+    $created = provider_sql_column($mysqli, 'reviews', 'r', ['created_at', 'reviewed_at', 'updated_at', 'id'], 'created_at', 'NULL');
+    $order_column = provider_first_existing_column($mysqli, 'reviews', ['created_at', 'reviewed_at', 'updated_at', 'id']) ?? $reviewee_column;
+
+    $customer_select = "'Customer' AS customer_name";
+    $join = '';
+    if ($reviewer_column !== null && provider_table_exists($mysqli, 'users')) {
+        $customer_select = "COALESCE(u.full_name, 'Customer') AS customer_name";
+        $join = "LEFT JOIN users u ON u.id = r.`{$reviewer_column}`";
+    }
+
+    $stmt = $mysqli->prepare(
+        "SELECT r.id, {$rating}, {$comment}, {$created}, {$customer_select}
+         FROM reviews r
+         {$join}
+         WHERE r.`{$reviewee_column}` = ?
+         ORDER BY r.`{$order_column}` DESC
+         LIMIT 30"
+    );
+    if (!$stmt) {
+        return [];
+    }
+
+    $stmt->bind_param('i', $provider_id);
+    $rows = provider_fetch_all($stmt);
+    $stmt->close();
+
+    return $rows;
+}
+
+function provider_get_messages(mysqli $mysqli, int $provider_id): array
+{
+    if (!provider_table_exists($mysqli, 'messages')) {
+        return [];
+    }
+
+    $sender_column = provider_first_existing_column($mysqli, 'messages', ['sender_id', 'from_user_id']);
+    $receiver_column = provider_first_existing_column($mysqli, 'messages', ['receiver_id', 'to_user_id']);
+    if ($sender_column === null || $receiver_column === null) {
+        return [];
+    }
+
+    $message = provider_sql_column($mysqli, 'messages', 'm', ['message', 'body', 'content'], 'message', "''");
+    $created = provider_sql_column($mysqli, 'messages', 'm', ['created_at', 'sent_at', 'id'], 'created_at', 'NULL');
+    $order_column = provider_first_existing_column($mysqli, 'messages', ['created_at', 'sent_at', 'id']) ?? 'id';
+
+    $customer_select = "'Customer' AS customer_name";
+    $join = '';
+    if (provider_table_exists($mysqli, 'users')) {
+        $customer_select = "COALESCE(u.full_name, 'Customer') AS customer_name";
+        $join = "LEFT JOIN users u ON u.id = IF(m.`{$sender_column}` = ?, m.`{$receiver_column}`, m.`{$sender_column}`)";
+    }
+
+    $sql = "SELECT m.id, m.`{$sender_column}` AS sender_id, m.`{$receiver_column}` AS receiver_id, {$message}, {$created}, {$customer_select}
+            FROM messages m
+            {$join}
+            WHERE m.`{$sender_column}` = ? OR m.`{$receiver_column}` = ?
+            ORDER BY m.`{$order_column}` DESC
+            LIMIT 30";
+    $stmt = $mysqli->prepare($sql);
+    if (!$stmt) {
+        return [];
+    }
+
+    if ($join !== '') {
+        $stmt->bind_param('iii', $provider_id, $provider_id, $provider_id);
+    } else {
+        $stmt->bind_param('ii', $provider_id, $provider_id);
+    }
+
+    $rows = provider_fetch_all($stmt);
+    $stmt->close();
+
+    return $rows;
+}
+
+function provider_get_analytics(mysqli $mysqli, int $provider_id): array
+{
+    $data = [
+        'active_jobs' => 0,
+        'completed_jobs' => 0,
+        'pending_jobs' => 0,
+        'earnings' => 0.0,
+        'paid_bookings' => 0,
+        'rating' => 0.0,
+        'reviews_count' => 0,
+    ];
+
+    if (provider_table_exists($mysqli, 'bookings') && provider_column_exists($mysqli, 'bookings', 'provider_id')) {
+        $status = provider_column_exists($mysqli, 'bookings', 'status') ? 'status' : null;
+        $payment_status = provider_column_exists($mysqli, 'bookings', 'payment_status') ? 'payment_status' : null;
+        $amount = provider_first_existing_column($mysqli, 'bookings', ['total_amount', 'amount', 'price']);
+
+        $active_sql = $status ? "SUM(`{$status}` IN ('pending','accepted'))" : 'COUNT(*)';
+        $pending_sql = $status ? "SUM(`{$status}` = 'pending')" : '0';
+        $completed_sql = $status ? "SUM(`{$status}` = 'completed')" : '0';
+        $paid_sql = $payment_status ? "SUM(`{$payment_status}` = 'paid')" : '0';
+        $earnings_sql = ($payment_status && $amount)
+            ? "COALESCE(SUM(CASE WHEN `{$payment_status}` = 'paid' THEN `{$amount}` ELSE 0 END), 0)"
+            : ($amount ? "COALESCE(SUM(`{$amount}`), 0)" : '0');
+
+        $stmt = $mysqli->prepare(
+            "SELECT
+                {$active_sql} AS active_jobs,
+                {$pending_sql} AS pending_jobs,
+                {$completed_sql} AS completed_jobs,
+                {$paid_sql} AS paid_bookings,
+                {$earnings_sql} AS earnings
+             FROM bookings
+             WHERE provider_id = ?"
+        );
+        if ($stmt) {
+            $stmt->bind_param('i', $provider_id);
+            $rows = provider_fetch_all($stmt);
+            $stmt->close();
+            if (!empty($rows[0])) {
+                $data['active_jobs'] = (int) ($rows[0]['active_jobs'] ?? 0);
+                $data['pending_jobs'] = (int) ($rows[0]['pending_jobs'] ?? 0);
+                $data['completed_jobs'] = (int) ($rows[0]['completed_jobs'] ?? 0);
+                $data['paid_bookings'] = (int) ($rows[0]['paid_bookings'] ?? 0);
+                $data['earnings'] = (float) ($rows[0]['earnings'] ?? 0);
+            }
+        }
+    }
+
+    if (provider_table_exists($mysqli, 'reviews') && provider_column_exists($mysqli, 'reviews', 'rating')) {
+        $reviewee_column = provider_first_existing_column($mysqli, 'reviews', ['reviewee_id', 'provider_id']);
+        if ($reviewee_column !== null) {
+            $stmt = $mysqli->prepare("SELECT COALESCE(AVG(rating), 0) AS rating, COUNT(*) AS reviews_count FROM reviews WHERE `{$reviewee_column}` = ?");
+            if ($stmt) {
+                $stmt->bind_param('i', $provider_id);
+                $rows = provider_fetch_all($stmt);
+                $stmt->close();
+                $data['rating'] = round((float) ($rows[0]['rating'] ?? 0), 1);
+                $data['reviews_count'] = (int) ($rows[0]['reviews_count'] ?? 0);
+            }
+        }
+    }
+
+    return $data;
+}
+
+function provider_redirect_back(): void
+{
+    $target = $_SERVER['REQUEST_URI'] ?? Router::route('provider.dashboard');
+    header('Location: ' . $target);
+    exit();
+}
+
+function provider_handle_post(mysqli $mysqli, int $provider_id): void
+{
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        return;
+    }
+
+    $action = $_POST['action'] ?? '';
+
+    if ($action === 'update_booking') {
+        $booking_id = (int) ($_POST['booking_id'] ?? 0);
+        $status = $_POST['status'] ?? '';
+        if (
+            $booking_id > 0 &&
+            in_array($status, ['accepted', 'completed', 'rejected'], true) &&
+            provider_table_exists($mysqli, 'bookings') &&
+            provider_column_exists($mysqli, 'bookings', 'provider_id') &&
+            provider_column_exists($mysqli, 'bookings', 'status')
+        ) {
+            $stmt = $mysqli->prepare('UPDATE bookings SET status = ? WHERE id = ? AND provider_id = ?');
+            if ($stmt) {
+                $stmt->bind_param('sii', $status, $booking_id, $provider_id);
+                if ($stmt->execute()) {
+                    $_SESSION['success_message'] = 'Booking updated successfully.';
+                }
+                $stmt->close();
+            }
+        }
+
+        provider_redirect_back();
+    }
+
+    if ($action === 'save_profile') {
+        $full_name = trim($_POST['full_name'] ?? '');
+        $email = trim($_POST['email'] ?? '');
+        $phone = trim($_POST['phone'] ?? '');
+
+        if ($full_name !== '' && filter_var($email, FILTER_VALIDATE_EMAIL) && provider_table_exists($mysqli, 'users')) {
+            $columns = ['full_name = ?', 'email = ?'];
+            $types = 'ss';
+            $values = [$full_name, $email];
+
+            if (provider_column_exists($mysqli, 'users', 'phone')) {
+                $columns[] = 'phone = ?';
+                $types .= 's';
+                $values[] = $phone;
+            }
+
+            $types .= 'i';
+            $values[] = $provider_id;
+
+            $stmt = $mysqli->prepare('UPDATE users SET ' . implode(', ', $columns) . ' WHERE id = ?');
+            if ($stmt) {
+                $refs = [];
+                foreach ($values as $key => $value) {
+                    $refs[$key] = &$values[$key];
+                }
+                $stmt->bind_param($types, ...$refs);
+                if ($stmt->execute()) {
+                    $_SESSION['kl_user']['full_name'] = $full_name;
+                    $_SESSION['kl_user']['email'] = $email;
+                    $_SESSION['success_message'] = 'Profile updated successfully.';
+                }
+                $stmt->close();
+            }
+        }
+
+        provider_redirect_back();
+    }
+
+    if ($action === 'add_service') {
+        provider_add_service($mysqli, $provider_id);
+        provider_redirect_back();
+    }
+}
+
+function provider_add_service(mysqli $mysqli, int $provider_id): void
+{
+    if (!provider_table_exists($mysqli, 'services')) {
+        return;
+    }
+
+    $name = trim($_POST['name'] ?? '');
+    if ($name === '') {
+        return;
+    }
+
+    $description = trim($_POST['description'] ?? '');
+    $category = trim($_POST['category'] ?? '');
+    $price = (float) ($_POST['price'] ?? 0);
+    $columns = [];
+    $placeholders = [];
+    $types = '';
+    $values = [];
+
+    $field_map = [
+        [provider_first_existing_column($mysqli, 'services', ['provider_id', 'user_id']), 'i', $provider_id],
+        [provider_first_existing_column($mysqli, 'services', ['name', 'title', 'service_name']), 's', $name],
+        [provider_first_existing_column($mysqli, 'services', ['description']), 's', $description],
+        [provider_first_existing_column($mysqli, 'services', ['category']), 's', $category],
+        [provider_first_existing_column($mysqli, 'services', ['status']), 's', 'active'],
+        [provider_first_existing_column($mysqli, 'services', ['is_active']), 'i', 1],
+        [provider_first_existing_column($mysqli, 'services', ['price', 'base_price', 'hourly_rate']), 'd', $price],
+        [provider_first_existing_column($mysqli, 'services', ['created_at']), 's', date('Y-m-d H:i:s')],
+    ];
+
+    foreach ($field_map as $definition) {
+        [$column, $type, $value] = $definition;
+        if ($column === null || $column === '') {
+            continue;
+        }
+
+        $columns[] = $column;
+        $placeholders[] = '?';
+        $types .= $type;
+        $values[] = $value;
+    }
+
+    if (empty($columns)) {
+        return;
+    }
+
+    $sql = 'INSERT INTO services (`' . implode('`, `', $columns) . '`) VALUES (' . implode(', ', $placeholders) . ')';
+    $stmt = $mysqli->prepare($sql);
+    if (!$stmt) {
+        return;
+    }
+
+    $refs = [];
+    foreach ($values as $key => $value) {
+        $refs[$key] = &$values[$key];
+    }
+
+    $stmt->bind_param($types, ...$refs);
+    if ($stmt->execute()) {
+        $_SESSION['success_message'] = 'Service added successfully.';
+    }
+    $stmt->close();
+}
+
+function provider_bootstrap(string $active_page): array
+{
+    global $mysqli;
+
+    $user = provider_require_provider();
+    $provider_id = (int) $user['id'];
+    provider_handle_post($mysqli, $provider_id);
+
+    return [
+        'mysqli' => $mysqli,
+        'user' => $_SESSION['kl_user'],
+        'provider_id' => $provider_id,
+        'active_page' => $active_page,
+        'profile' => provider_get_user($mysqli, $provider_id),
+        'analytics' => provider_get_analytics($mysqli, $provider_id),
+    ];
+}
