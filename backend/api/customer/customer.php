@@ -24,16 +24,28 @@ function customer_require_customer(): array
 
 function customer_table_exists(mysqli $mysqli, string $table): bool
 {
-    $stmt = $mysqli->prepare('SHOW TABLES LIKE ?');
-    if (!$stmt) {
-        return false;
+    static $cache = [];
+    if (array_key_exists($table, $cache)) {
+        return $cache[$table];
     }
+
+    $stmt = $mysqli->prepare(
+        'SELECT COUNT(*) AS found
+         FROM information_schema.TABLES
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?'
+    );
+    if (!$stmt) {
+        return $cache[$table] = false;
+    }
+
     $stmt->bind_param('s', $table);
     $stmt->execute();
-    $stmt->store_result();
-    $exists = $stmt->num_rows > 0;
+    $result = $stmt->get_result();
+    $row = $result ? $result->fetch_assoc() : null;
+    $exists = (int) ($row['found'] ?? 0) > 0;
     $stmt->close();
-    return $exists;
+
+    return $cache[$table] = $exists;
 }
 
 function customer_column_exists(mysqli $mysqli, string $table, string $column): bool
@@ -44,21 +56,34 @@ function customer_column_exists(mysqli $mysqli, string $table, string $column): 
         return $cache[$key];
     }
 
-    $stmt = $mysqli->prepare('SHOW COLUMNS FROM `' . $mysqli->real_escape_string($table) . '` LIKE ?');
+    if (!customer_table_exists($mysqli, $table)) {
+        return $cache[$key] = false;
+    }
+
+    $stmt = $mysqli->prepare(
+        'SELECT COUNT(*) AS found
+         FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?'
+    );
     if (!$stmt) {
         return $cache[$key] = false;
     }
-    $stmt->bind_param('s', $column);
+
+    $stmt->bind_param('ss', $table, $column);
     $stmt->execute();
-    $stmt->store_result();
-    $exists = $stmt->num_rows > 0;
+    $result = $stmt->get_result();
+    $row = $result ? $result->fetch_assoc() : null;
+    $exists = (int) ($row['found'] ?? 0) > 0;
     $stmt->close();
     return $cache[$key] = $exists;
 }
 
 function customer_fetch_all(mysqli_stmt $stmt): array
 {
-    $stmt->execute();
+    if (!$stmt->execute()) {
+        return [];
+    }
+
     $result = $stmt->get_result();
     return $result ? $result->fetch_all(MYSQLI_ASSOC) : [];
 }
@@ -119,6 +144,61 @@ function customer_get_saved(mysqli $mysqli, int $customer_id): array
     return $rows;
 }
 
+function customer_list_services(mysqli $mysqli, int $limit = 50): array
+{
+    if (!customer_table_exists($mysqli, 'services')) {
+        return [];
+    }
+
+    // Choose provider id column if exists
+    $provider_col = customer_column_exists($mysqli, 'services', 'provider_id') ? 'provider_id' : (customer_column_exists($mysqli, 'services', 'user_id') ? 'user_id' : null);
+
+    $order_col = customer_column_exists($mysqli, 'services', 'created_at') ? 'created_at' : 'id';
+    // Pick existing columns to avoid referencing missing fields (which causes SQL errors)
+    $name_col = null;
+    if (customer_column_exists($mysqli, 'services', 'title')) {
+        $name_col = 'title';
+    } elseif (customer_column_exists($mysqli, 'services', 'name')) {
+        $name_col = 'name';
+    } elseif (customer_column_exists($mysqli, 'services', 'service_name')) {
+        $name_col = 'service_name';
+    }
+
+    $price_col = null;
+    if (customer_column_exists($mysqli, 'services', 'price')) {
+        $price_col = 'price';
+    } elseif (customer_column_exists($mysqli, 'services', 'base_price')) {
+        $price_col = 'base_price';
+    } elseif (customer_column_exists($mysqli, 'services', 'hourly_rate')) {
+        $price_col = 'hourly_rate';
+    }
+
+    $desc_col = customer_column_exists($mysqli, 'services', 'description') ? 'description' : null;
+
+    // Build select list using only existing columns
+    $select = [
+        's.id',
+        $name_col ? "s.{$name_col} AS service_name" : "'' AS service_name",
+        $price_col ? "COALESCE(s.{$price_col},0) AS price" : "0 AS price",
+        $desc_col ? "COALESCE(s.{$desc_col},'') AS description" : "'' AS description",
+        "COALESCE(u.full_name, 'Provider') AS provider_name",
+    ];
+
+    $join = $provider_col ? "LEFT JOIN users u ON u.id = s.{$provider_col}" : "LEFT JOIN users u ON 0=1";
+
+    $sql = "SELECT " . implode(",\n                ", $select) . "\n         FROM services s\n         {$join}\n         ORDER BY s.{$order_col} DESC\n         LIMIT ?";
+
+    $stmt = $mysqli->prepare($sql);
+    if (!$stmt) {
+        return [];
+    }
+
+    $stmt->bind_param('i', $limit);
+    $rows = customer_fetch_all($stmt);
+    $stmt->close();
+    return $rows;
+}
+
 function customer_get_messages(mysqli $mysqli, int $customer_id): array
 {
     if (!customer_table_exists($mysqli, 'messages')) {
@@ -127,22 +207,44 @@ function customer_get_messages(mysqli $mysqli, int $customer_id): array
 
     $body_column = customer_column_exists($mysqli, 'messages', 'message') ? 'message' : 'body';
     $created_column = customer_column_exists($mysqli, 'messages', 'created_at') ? 'm.created_at' : 'm.id';
+    // messages table uses from_user_id / to_user_id in this schema
     $stmt = $mysqli->prepare(
-        "SELECT m.id, m.sender_id, m.receiver_id, m.{$body_column} AS message, {$created_column} AS created_at,
+        "SELECT m.id,
+                m.from_user_id AS sender_id,
+                m.to_user_id AS receiver_id,
+                IF(m.from_user_id = ?, m.to_user_id, m.from_user_id) AS provider_id,
+                m.{$body_column} AS message,
+                {$created_column} AS created_at,
                 COALESCE(u.full_name, 'Provider') AS provider_name
          FROM messages m
-         LEFT JOIN users u ON u.id = IF(m.sender_id = ?, m.receiver_id, m.sender_id)
-         WHERE m.sender_id = ? OR m.receiver_id = ?
+         LEFT JOIN users u ON u.id = IF(m.from_user_id = ?, m.to_user_id, m.from_user_id)
+         WHERE m.from_user_id = ? OR m.to_user_id = ?
          ORDER BY {$created_column} DESC
          LIMIT 30"
     );
     if (!$stmt) {
         return [];
     }
-    $stmt->bind_param('iii', $customer_id, $customer_id, $customer_id);
+    $stmt->bind_param('iiii', $customer_id, $customer_id, $customer_id, $customer_id);
     $rows = customer_fetch_all($stmt);
     $stmt->close();
     return $rows;
+}
+
+function customer_get_service(mysqli $mysqli, int $service_id): array
+{
+    if (!customer_table_exists($mysqli, 'services')) {
+        return [];
+    }
+
+    $stmt = $mysqli->prepare('SELECT * FROM services WHERE id = ? LIMIT 1');
+    if (!$stmt) {
+        return [];
+    }
+    $stmt->bind_param('i', $service_id);
+    $rows = customer_fetch_all($stmt);
+    $stmt->close();
+    return $rows[0] ?? [];
 }
 
 function customer_get_reviews(mysqli $mysqli, int $customer_id): array
@@ -152,9 +254,9 @@ function customer_get_reviews(mysqli $mysqli, int $customer_id): array
     }
 
     $stmt = $mysqli->prepare(
-        "SELECT r.id, r.rating, COALESCE(r.comment, r.review_text) AS comment, COALESCE(u.full_name, 'Provider') AS provider_name, COALESCE(r.created_at, r.id) AS created_at
+        "SELECT r.id, r.rating, COALESCE(r.comment, '') AS comment, COALESCE(u.full_name, 'Provider') AS provider_name, COALESCE(r.created_at, r.id) AS created_at
          FROM reviews r
-         LEFT JOIN users u ON u.id = r.provider_id
+         LEFT JOIN users u ON u.id = r.reviewee_id
          WHERE r.reviewer_id = ?
          ORDER BY COALESCE(r.created_at, r.id) DESC
          LIMIT 30"
@@ -173,7 +275,8 @@ function customer_get_payments(mysqli $mysqli, int $customer_id): array
     if (!customer_table_exists($mysqli, 'payments')) {
         return [];
     }
-    $stmt = $mysqli->prepare("SELECT * FROM payments WHERE customer_id = ? ORDER BY COALESCE(created_at, id) DESC LIMIT 30");
+    // payments table references bookings via booking_id — join bookings to filter by customer
+    $stmt = $mysqli->prepare("SELECT p.* FROM payments p JOIN bookings b ON p.booking_id = b.id WHERE b.customer_id = ? ORDER BY COALESCE(p.created_at, p.id) DESC LIMIT 30");
     if (!$stmt) {
         return [];
     }
@@ -208,6 +311,48 @@ function customer_get_analytics(mysqli $mysqli, int $customer_id): array
     return $data;
 }
 
+function customer_get_reviewable_bookings(mysqli $mysqli, int $customer_id, int $limit = 50): array
+{
+    if (!customer_table_exists($mysqli, 'bookings')) {
+        return [];
+    }
+
+    // Determine which service title column exists to avoid referencing missing columns
+    $service_title_col = null;
+    if (customer_table_exists($mysqli, 'services')) {
+        if (customer_column_exists($mysqli, 'services', 'title')) {
+            $service_title_col = 's.title';
+        } elseif (customer_column_exists($mysqli, 'services', 'name')) {
+            $service_title_col = 's.name';
+        } elseif (customer_column_exists($mysqli, 'services', 'service_name')) {
+            $service_title_col = 's.service_name';
+        }
+    }
+
+    $select_service = $service_title_col ? "COALESCE({$service_title_col}, '') AS service_title" : "'' AS service_title";
+
+    // Include NOT EXISTS check only if reviews table exists
+    $has_reviews = customer_table_exists($mysqli, 'reviews');
+    $not_exists_clause = $has_reviews ? "AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.booking_id = b.id AND r.reviewer_id = ?)" : "";
+
+    $sql = "SELECT b.id, b.customer_id, b.provider_id, b.service_id, b.booking_date, b.booking_time, b.status, b.total_amount,\n                COALESCE(u.full_name, 'Provider') AS provider_name,\n                {$select_service}\n         FROM bookings b\n         LEFT JOIN users u ON u.id = b.provider_id\n         LEFT JOIN services s ON s.id = b.service_id\n         WHERE b.customer_id = ? AND (b.status = 'completed' OR b.status = 'done' OR b.status = 'finished')\n         {$not_exists_clause}\n         ORDER BY COALESCE(b.created_at, b.id) DESC\n         LIMIT ?";
+
+    $stmt = $mysqli->prepare($sql);
+    if (!$stmt) {
+        return [];
+    }
+
+    if ($has_reviews) {
+        $stmt->bind_param('iii', $customer_id, $customer_id, $limit);
+    } else {
+        $stmt->bind_param('ii', $customer_id, $limit);
+    }
+
+    $rows = customer_fetch_all($stmt);
+    $stmt->close();
+    return $rows;
+}
+
 function customer_handle_post(mysqli $mysqli, int $customer_id): void
 {
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -239,6 +384,96 @@ function customer_handle_post(mysqli $mysqli, int $customer_id): void
             }
             if ($stmt) {
                 $stmt->close();
+            }
+        }
+    }
+    if ($action === 'request_service') {
+        $service_id = (int)($_POST['service_id'] ?? 0);
+        $booking_date = trim($_POST['booking_date'] ?? '');
+        $booking_time = trim($_POST['booking_time'] ?? '');
+        $message = trim($_POST['message'] ?? '');
+
+        if ($service_id > 0 && $booking_date !== '') {
+            // Try to get the service and provider
+            $service = customer_get_service($mysqli, $service_id);
+            $provider_id = (int)($service['provider_id'] ?? $service['user_id'] ?? 0);
+            $total_amount = isset($service['price']) ? $service['price'] : (isset($service['base_price']) ? $service['base_price'] : 0);
+
+            if ($provider_id > 0 && customer_table_exists($mysqli, 'bookings')) {
+                // If bookings table has a payment_status column, include it
+                $has_payment_status = customer_column_exists($mysqli, 'bookings', 'payment_status');
+                if ($has_payment_status) {
+                    $stmt = $mysqli->prepare('INSERT INTO bookings (customer_id, provider_id, service_id, booking_date, booking_time, status, total_amount, payment_status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())');
+                } else {
+                    $stmt = $mysqli->prepare('INSERT INTO bookings (customer_id, provider_id, service_id, booking_date, booking_time, status, total_amount, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())');
+                }
+                if ($stmt) {
+                    $status = 'pending';
+                    $payment_status = trim($_POST['payment_status'] ?? 'unpaid');
+                    if ($has_payment_status) {
+                        $stmt->bind_param('iiisssds', $customer_id, $provider_id, $service_id, $booking_date, $booking_time, $status, $total_amount, $payment_status);
+                    } else {
+                        $stmt->bind_param('iiisssd', $customer_id, $provider_id, $service_id, $booking_date, $booking_time, $status, $total_amount);
+                    }
+                    if ($stmt->execute()) {
+                        $_SESSION['success_message'] = 'Booking request submitted.';
+                        // Optionally insert initial message if messages table exists
+                        if (!empty($message) && customer_table_exists($mysqli, 'messages')) {
+                            $insertMsg = $mysqli->prepare('INSERT INTO messages (`from_user_id`,`to_user_id`,`message`,`created_at`) VALUES (?, ?, ?, NOW())');
+                            if ($insertMsg) {
+                                $insertMsg->bind_param('iis', $customer_id, $provider_id, $message);
+                                $insertMsg->execute();
+                                $insertMsg->close();
+                            }
+                        }
+                    } else {
+                        $_SESSION['error_message'] = 'Failed to submit booking request.';
+                    }
+                    $stmt->close();
+                }
+            }
+        }
+    }
+    if ($action === 'send_message') {
+        $to_user = (int)($_POST['to_user_id'] ?? 0);
+        $message = trim($_POST['message'] ?? '');
+        if ($to_user > 0 && $message !== '' && customer_table_exists($mysqli, 'messages')) {
+            $stmt = $mysqli->prepare('INSERT INTO messages (`from_user_id`,`to_user_id`,`message`,`created_at`) VALUES (?, ?, ?, NOW())');
+            if ($stmt) {
+                $stmt->bind_param('iis', $customer_id, $to_user, $message);
+                if ($stmt->execute()) {
+                    $_SESSION['success_message'] = 'Message sent.';
+                } else {
+                    $_SESSION['error_message'] = 'Failed to send message.';
+                }
+                $stmt->close();
+            }
+        }
+    }
+    if ($action === 'submit_review') {
+        $booking_id = (int)($_POST['booking_id'] ?? 0);
+        $rating = (int)($_POST['rating'] ?? 0);
+        $comment = trim($_POST['comment'] ?? '');
+        if ($booking_id > 0 && $rating > 0 && customer_table_exists($mysqli, 'reviews')) {
+            // find booking to get provider
+            $stmtB = $mysqli->prepare('SELECT provider_id FROM bookings WHERE id = ? LIMIT 1');
+            if ($stmtB) {
+                $stmtB->bind_param('i', $booking_id);
+                $rowsB = customer_fetch_all($stmtB);
+                $stmtB->close();
+                $provider_id = (int)($rowsB[0]['provider_id'] ?? 0);
+                if ($provider_id > 0) {
+                    $stmt = $mysqli->prepare('INSERT INTO reviews (booking_id, reviewer_id, reviewee_id, rating, comment, created_at) VALUES (?, ?, ?, ?, ?, NOW())');
+                    if ($stmt) {
+                        $stmt->bind_param('iiiis', $booking_id, $customer_id, $provider_id, $rating, $comment);
+                        if ($stmt->execute()) {
+                            $_SESSION['success_message'] = 'Review submitted. Thank you!';
+                        } else {
+                            $_SESSION['error_message'] = 'Failed to submit review.';
+                        }
+                        $stmt->close();
+                    }
+                }
             }
         }
     }
