@@ -458,6 +458,25 @@ function provider_handle_post(mysqli $mysqli, int $provider_id): void
         provider_add_service($mysqli, $provider_id);
         provider_redirect_back();
     }
+
+    if ($action === 'send_message') {
+        $to_user = (int)($_POST['to_user_id'] ?? 0);
+        $message = trim($_POST['message'] ?? '');
+        if ($to_user > 0 && $message !== '' && provider_table_exists($mysqli, 'messages')) {
+            $stmt = $mysqli->prepare('INSERT INTO messages (`from_user_id`,`to_user_id`,`message`,`created_at`) VALUES (?, ?, ?, NOW())');
+            if ($stmt) {
+                $stmt->bind_param('iis', $provider_id, $to_user, $message);
+                if ($stmt->execute()) {
+                    $_SESSION['success_message'] = 'Message sent.';
+                } else {
+                    $_SESSION['error_message'] = 'Failed to send message.';
+                }
+                $stmt->close();
+            }
+        }
+
+        provider_redirect_back();
+    }
 }
 
 function provider_add_service(mysqli $mysqli, int $provider_id): void

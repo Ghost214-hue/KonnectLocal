@@ -6,90 +6,380 @@ error_reporting(E_ALL);
 require_once __DIR__ . '/../../backend/api/customer/customer.php';
 require_once __DIR__ . '/customer_layout.php';
 
-$ctx = customer_bootstrap('services');
-$saved = customer_get_saved($ctx['mysqli'], $ctx['customer_id']);
+$ctx = customer_bootstrap('book-service');
+$service_id = (int)($_GET['service_id'] ?? 0);
+$service = $service_id ? customer_get_service($ctx['mysqli'], $service_id) : null;
 
-$requested_service_id = (int)($_GET['service_id'] ?? 0);
-$requested_service = $requested_service_id ? customer_get_service($ctx['mysqli'], $requested_service_id) : null;
+if (!$service) {
+    customer_page_start('Book Service', 'book-service');
+    customer_empty_state('Service not found', 'This service is no longer available. Please browse other services.');
+    customer_page_end();
+    exit;
+}
 
-customer_page_start('Browse Services', 'services');
+// Get provider info with rating
+$provider_id = (int)($service['provider_id'] ?? $service['user_id'] ?? 0);
+$provider = $provider_id ? customer_get_provider($ctx['mysqli'], $provider_id) : [];
+
+customer_page_start('Book Service', 'book-service');
 ?>
 
-<div class="mb-6">
-    <h1 class="text-2xl font-extrabold text-gray-900">Services</h1>
-    <p class="text-sm text-gray-500 mt-1">Browse services offered by local providers and request bookings.</p>
+<div class="mb-8">
+    <a href="javascript:history.back()" class="text-sm text-green-600 font-medium hover:text-green-700 mb-4 inline-block">← Back</a>
 </div>
 
-<?php if (empty($saved)): ?>
-    <?php customer_empty_state('No saved services', 'Browse provider services and save favorites to access them quickly.'); ?>
-<?php else: ?>
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-        <?php foreach ($saved as $s): ?>
-            <div class="bg-white rounded-xl shadow-sm p-6">
-                <div class="flex items-start justify-between gap-3">
-                    <div>
-                        <p class="text-base font-bold text-gray-900"><?= htmlspecialchars($s['service_name']) ?></p>
-                        <p class="text-xs text-gray-400 mt-1">Saved service</p>
-                    </div>
-                    <a href="#" class="text-sm font-semibold text-green-600">Book</a>
+<!-- Two-Step Booking Flow -->
+<div class="max-w-2xl mx-auto">
+    <!-- Step Indicator -->
+    <div class="flex items-center gap-4 mb-8">
+        <div class="flex-1">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-full bg-green-600 text-white flex items-center justify-center font-bold text-sm step-indicator" id="step-1-indicator">1</div>
+                <div>
+                    <div class="text-sm font-semibold text-gray-900">Booking Details</div>
+                    <div class="text-xs text-gray-500">Service & schedule</div>
                 </div>
             </div>
-        <?php endforeach; ?>
-    </div>
-<?php endif; ?>
-
-<?php if (!empty($_SESSION['success_message'])): ?>
-    <div class="mb-4 text-green-700"><?= htmlspecialchars($_SESSION['success_message']) ?></div>
-    <?php unset($_SESSION['success_message']); ?>
-<?php elseif (!empty($_SESSION['error_message'])): ?>
-    <div class="mb-4 text-red-700"><?= htmlspecialchars($_SESSION['error_message']) ?></div>
-    <?php unset($_SESSION['error_message']); ?>
-<?php endif; ?>
-
-<?php if ($requested_service): ?>
-    <!-- Booking modal -->
-    <div id="booking-modal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-        <div class="bg-white rounded-lg shadow-lg w-full max-w-2xl p-6">
-            <h2 class="text-xl font-bold mb-2"><?= htmlspecialchars($requested_service['title'] ?? ($requested_service['service_name'] ?? 'Service')) ?></h2>
-            <p class="text-sm text-gray-500 mb-4">Provider: <?= htmlspecialchars($requested_service['provider_name'] ?? '') ?></p>
-            <form method="post">
-                <input type="hidden" name="action" value="request_service">
-                <input type="hidden" name="service_id" value="<?= (int)$requested_service['id'] ?>">
-                <input type="hidden" name="payment_status" id="payment_status" value="unpaid">
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <label class="block">
-                        <div class="text-xs text-gray-600">Booking date</div>
-                        <input type="date" name="booking_date" required class="mt-1 p-2 border rounded w-full">
-                    </label>
-                    <label class="block">
-                        <div class="text-xs text-gray-600">Booking time</div>
-                        <input type="time" name="booking_time" class="mt-1 p-2 border rounded w-full">
-                    </label>
-                    <div class="mt-4 flex items-center justify-end gap-3">
-                        <a href="/KonnectLocal/frontend/customer/saved.php" class="px-4 py-2 rounded border">Cancel</a>
-                        <button type="button" id="open-payment" class="px-4 py-2 bg-green-600 text-white rounded">Request & Pay</button>
-                    </div>
-                </label>
-                <div class="mt-4 flex items-center justify-end gap-3">
-                    <a href="/KonnectLocal/frontend/customer/saved.php" class="px-4 py-2 rounded border">Cancel</a>
-                    <button type="submit" class="px-4 py-2 bg-green-600 text-white rounded">Request Booking</button>
-        <script>
-        document.getElementById('booking-modal').scrollIntoView();
-        (function(){
-            var open = document.getElementById('open-payment');
-            var modal = document.createElement('div');
-            modal.innerHTML = '\n            <div id="payment-modal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden">\n                <div class="bg-white rounded-lg shadow-lg w-full max-w-lg p-6">\n                    <h3 class="text-lg font-bold mb-2">Payment</h3>\n                    <p class="text-sm text-gray-600 mb-4">Choose a payment method to complete the booking. (Simulation)</p>\n                    <div class="flex gap-3">\n                        <button id="pay-simulate" class="px-4 py-2 bg-green-600 text-white rounded">Simulate Pay (mark paid)</button>\n                        <button id="pay-unpaid" class="px-4 py-2 border rounded">Continue without paying</button>\n                        <button id="pay-cancel" class="px-4 py-2 rounded" style="background:#eee">Cancel</button>\n                    </div>\n                </div>\n            </div>';
-            document.body.appendChild(modal);
-            var paymentModal = document.getElementById('payment-modal');
-            open.addEventListener('click', function(){ paymentModal.classList.remove('hidden'); });
-            document.getElementById('pay-cancel').addEventListener('click', function(){ paymentModal.classList.add('hidden'); });
-            document.getElementById('pay-unpaid').addEventListener('click', function(){ document.getElementById('payment_status').value = 'unpaid'; paymentModal.querySelector('form')?.submit(); /* fallback */; document.querySelector('form[method=post]').submit(); });
-            document.getElementById('pay-simulate').addEventListener('click', function(){ document.getElementById('payment_status').value = 'paid'; document.querySelector('form[method=post]').submit(); });
-        })();
-        </script>
-            </form>
+            <div class="h-1 bg-gray-200 mt-4 step-line" id="step-line-1"></div>
+        </div>
+        <div class="flex-1">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-full bg-gray-300 text-white flex items-center justify-center font-bold text-sm step-indicator" id="step-2-indicator">2</div>
+                <div>
+                    <div class="text-sm font-semibold text-gray-900">Payment</div>
+                    <div class="text-xs text-gray-500">Confirm & pay</div>
+                </div>
+            </div>
         </div>
     </div>
-    <script>document.getElementById('booking-modal').scrollIntoView();</script>
-<?php endif; ?>
+
+    <!-- Step 1: Service & Booking Details -->
+    <div id="step-1" class="space-y-6">
+        <!-- Service Card with Provider Profile -->
+        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+            <div class="p-6 border-b border-gray-100">
+                <h2 class="text-2xl font-bold text-gray-900 mb-4">
+                    <?= htmlspecialchars($service['title'] ?? $service['name'] ?? 'Service') ?>
+                </h2>
+                
+                <?php if (!empty($service['description'])): ?>
+                    <p class="text-gray-600 text-sm leading-relaxed mb-4">
+                        <?= htmlspecialchars($service['description']) ?>
+                    </p>
+                <?php endif; ?>
+
+                <div class="flex items-center justify-between pt-4 border-t border-gray-100">
+                    <div>
+                        <div class="text-3xl font-bold text-green-600">
+                            Ksh <?= number_format((float)($service['price'] ?? $service['base_price'] ?? 0), 0) ?>
+                        </div>
+                        <div class="text-xs text-gray-500 mt-1">Total service cost</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Provider Profile Section -->
+            <?php if (!empty($provider)): ?>
+            <div class="p-6 bg-gradient-to-br from-gray-50 to-white">
+                <div class="flex items-start gap-4">
+                    <div class="kl-avatar md">
+                        <?= strtoupper(substr($provider['full_name'] ?? 'P', 0, 1)) ?>
+                    </div>
+                    <div class="flex-1">
+                        <div class="flex items-center gap-2 mb-1">
+                            <h3 class="font-semibold text-gray-900">
+                                <?= htmlspecialchars($provider['full_name'] ?? 'Provider') ?>
+                            </h3>
+                        </div>
+                        
+                        <?php if ($provider['rating'] !== null && $provider['review_count'] > 0): ?>
+                        <div class="flex items-center gap-2 mb-3">
+                            <div class="flex items-center gap-1">
+                                <span class="text-yellow-400">★</span>
+                                <span class="font-semibold text-gray-900"><?= $provider['rating'] ?></span>
+                                <span class="text-xs text-gray-500">(<?= $provider['review_count'] ?> reviews)</span>
+                            </div>
+                        </div>
+                        <?php elseif ($provider['review_count'] == 0): ?>
+                        <div class="text-xs text-gray-500 mb-3">No reviews yet</div>
+                        <?php endif; ?>
+                        
+                        <p class="text-xs text-gray-600 mb-3">
+                            <?php
+                            $email = htmlspecialchars($provider['email'] ?? '');
+                            $phone = htmlspecialchars($provider['phone'] ?? '');
+                            if ($email) echo "📧 " . $email;
+                            if ($phone) echo ($email ? " • " : "") . "📱 " . $phone;
+                            if (!$email && !$phone) echo "Contact provider after booking";
+                            ?>
+                        </p>
+
+                        <a href="messages.php?provider_id=<?= (int)$provider_id ?>" class="inline-block px-3 py-2 text-xs font-medium text-green-600 bg-green-50 rounded-lg hover:bg-green-100 transition">
+                            💬 Message Provider
+                        </a>
+                    </div>
+                </div>
+            </div>
+            <?php endif; ?>
+        </div>
+
+        <!-- Booking Form -->
+        <form method="post" id="booking-form" class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+            <input type="hidden" name="action" value="request_service">
+            <input type="hidden" name="service_id" value="<?= (int)$service['id'] ?>">
+
+            <h3 class="text-lg font-bold text-gray-900 mb-4">Schedule Your Booking</h3>
+
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Booking Date *</label>
+                    <input type="date" name="booking_date" required 
+                           class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
+                           min="<?= date('Y-m-d') ?>">
+                    <p class="text-xs text-gray-500 mt-1">Select a date from today onwards</p>
+                </div>
+
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Booking Time (Optional)</label>
+                    <input type="time" name="booking_time" 
+                           class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent">
+                    <p class="text-xs text-gray-500 mt-1">Preferred time for the service</p>
+                </div>
+
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">Message (Optional)</label>
+                    <textarea name="message" rows="3" 
+                              class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent resize-none"
+                              placeholder="Add any special requests or details..."></textarea>
+                    <p class="text-xs text-gray-500 mt-1">Let the provider know any specific requirements</p>
+                </div>
+            </div>
+
+            <div class="flex gap-3 pt-6 border-t border-gray-100 mt-6">
+                <a href="services.php" class="px-6 py-3 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50">
+                    Cancel
+                </a>
+                <button type="button" onclick="goToPayment()" class="flex-1 px-6 py-3 bg-green-600 hover:bg-green-700 text-white rounded-lg font-medium transition">
+                    Next: Review & Payment →
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <!-- Step 2: Payment Review -->
+    <div id="step-2" class="space-y-6 hidden">
+        <!-- Order Summary -->
+        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+            <h3 class="text-lg font-bold text-gray-900 mb-6">Order Summary</h3>
+
+            <div class="space-y-4 pb-6 border-b border-gray-100">
+                <div class="flex justify-between items-start">
+                    <div>
+                        <div class="font-semibold text-gray-900">
+                            <?= htmlspecialchars($service['title'] ?? $service['name'] ?? 'Service') ?>
+                        </div>
+                        <div class="text-xs text-gray-500 mt-1">
+                            📅 <span id="summary-date"></span>
+                            <span id="summary-time-wrap" style="display:none;">at <span id="summary-time"></span></span>
+                        </div>
+                    </div>
+                    <div class="text-right">
+                        <div class="font-bold text-gray-900">
+                            Ksh <?= number_format((float)($service['price'] ?? $service['base_price'] ?? 0), 0) ?>
+                        </div>
+                    </div>
+                </div>
+
+                <?php if (!empty($provider)): ?>
+                <div class="flex items-center gap-2 pt-2">
+                    <div class="kl-avatar sm">
+                        <?= strtoupper(substr($provider['full_name'] ?? 'P', 0, 1)) ?>
+                    </div>
+                    <div class="text-sm">
+                        <div class="font-medium text-gray-900">
+                            <?= htmlspecialchars($provider['full_name'] ?? 'Provider') ?>
+                        </div>
+                    </div>
+                </div>
+                <?php endif; ?>
+            </div>
+
+            <div class="space-y-3 pt-6">
+                <div class="flex justify-between text-sm text-gray-600">
+                    <span>Service Cost</span>
+                    <span>Ksh <?= number_format((float)($service['price'] ?? $service['base_price'] ?? 0), 0) ?></span>
+                </div>
+                <div class="flex justify-between text-lg font-bold text-gray-900 pt-3 border-t border-gray-100">
+                    <span>Total</span>
+                    <span class="text-green-600">Ksh <?= number_format((float)($service['price'] ?? $service['base_price'] ?? 0), 0) ?></span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Payment Methods -->
+        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+            <h3 class="text-lg font-bold text-gray-900 mb-4">Payment Method</h3>
+
+            <div class="space-y-3">
+                <label class="flex items-center p-4 border border-gray-300 rounded-lg cursor-pointer hover:bg-gray-50 payment-method-option" data-status="paid">
+                    <input type="radio" name="payment_method" value="paid" class="w-4 h-4 text-green-600" checked>
+                    <div class="ml-3 flex-1">
+                        <div class="font-medium text-gray-900">M-Pesa / Card Payment</div>
+                        <div class="text-xs text-gray-500">Pay now using M-Pesa or card</div>
+                    </div>
+                    <span class="text-green-600 font-semibold">Recommended</span>
+                </label>
+
+                <label class="flex items-center p-4 border border-gray-300 rounded-lg cursor-pointer hover:bg-gray-50 payment-method-option" data-status="unpaid">
+                    <input type="radio" name="payment_method" value="unpaid" class="w-4 h-4 text-gray-400">
+                    <div class="ml-3 flex-1">
+                        <div class="font-medium text-gray-900">Pay Later</div>
+                        <div class="text-xs text-gray-500">Discuss payment with provider</div>
+                    </div>
+                </label>
+            </div>
+
+            <input type="hidden" name="payment_status" id="payment_status" value="paid">
+        </div>
+
+        <!-- Terms -->
+        <div class="bg-blue-50 border border-blue-200 rounded-lg p-4">
+            <div class="flex gap-3">
+                <div class="text-lg">ℹ️</div>
+                <div class="text-xs text-gray-700">
+                    By confirming this booking, you agree to our terms of service. The provider will contact you to confirm details. You can message them anytime.
+                </div>
+            </div>
+        </div>
+
+        <!-- Action Buttons -->
+        <form method="post" id="payment-form">
+            <input type="hidden" name="action" value="request_service">
+            <input type="hidden" name="service_id" value="<?= (int)$service['id'] ?>">
+            <input type="hidden" name="booking_date" id="form_booking_date" value="">
+            <input type="hidden" name="booking_time" id="form_booking_time" value="">
+            <input type="hidden" name="message" id="form_message" value="">
+            <input type="hidden" name="payment_status" id="form_payment_status" value="paid">
+
+            <div class="flex gap-3 pt-6">
+                <button type="button" onclick="goToBooking()" class="px-6 py-3 border border-gray-300 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50">
+                    ← Back to Details
+                </button>
+                <button type="submit" class="flex-1 px-6 py-3 bg-green-600 hover:bg-green-700 text-white rounded-lg font-medium transition">
+                    Confirm Booking
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<style>
+.kl-avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 600;
+    color: white;
+    background: linear-gradient(135deg, #10b981, #059669);
+}
+
+.kl-avatar.sm {
+    width: 32px;
+    height: 32px;
+    font-size: 12px;
+    border-radius: 6px;
+}
+
+.kl-avatar.md {
+    width: 48px;
+    height: 48px;
+    font-size: 18px;
+    border-radius: 8px;
+}
+
+.step-line {
+    transition: background-color 0.3s ease;
+}
+
+.step-line.active {
+    background-color: #10b981;
+}
+
+.payment-method-option input[type="radio"]:checked + * {
+    color: #10b981;
+}
+
+.payment-method-option input[type="radio"]:checked ~ span {
+    color: #10b981;
+}
+</style>
+
+<script>
+function goToPayment() {
+    const form = document.getElementById('booking-form');
+    const bookingDate = form.querySelector('input[name="booking_date"]').value;
+    const bookingTime = form.querySelector('input[name="booking_time"]').value;
+    const message = form.querySelector('textarea[name="message"]').value;
+
+    if (!bookingDate) {
+        alert('Please select a booking date');
+        return;
+    }
+
+    // Update payment form with booking data
+    document.getElementById('form_booking_date').value = bookingDate;
+    document.getElementById('form_booking_time').value = bookingTime;
+    document.getElementById('form_message').value = message;
+
+    // Update summary
+    const dateObj = new Date(bookingDate);
+    document.getElementById('summary-date').textContent = dateObj.toLocaleDateString('en-US', { 
+        weekday: 'short', 
+        month: 'short', 
+        day: 'numeric',
+        year: 'numeric'
+    });
+
+    if (bookingTime) {
+        document.getElementById('summary-time').textContent = bookingTime;
+        document.getElementById('summary-time-wrap').style.display = 'inline';
+    } else {
+        document.getElementById('summary-time-wrap').style.display = 'none';
+    }
+
+    // Switch to step 2
+    document.getElementById('step-1').classList.add('hidden');
+    document.getElementById('step-2').classList.remove('hidden');
+
+    // Update step indicators
+    document.getElementById('step-1-indicator').classList.remove('bg-green-600');
+    document.getElementById('step-1-indicator').classList.add('bg-green-600');
+    document.getElementById('step-2-indicator').classList.remove('bg-gray-300');
+    document.getElementById('step-2-indicator').classList.add('bg-green-600');
+    document.getElementById('step-line-1').classList.add('active');
+
+    window.scrollTo(0, 0);
+}
+
+function goToBooking() {
+    document.getElementById('step-1').classList.remove('hidden');
+    document.getElementById('step-2').classList.add('hidden');
+
+    document.getElementById('step-2-indicator').classList.remove('bg-green-600');
+    document.getElementById('step-2-indicator').classList.add('bg-gray-300');
+    document.getElementById('step-line-1').classList.remove('active');
+
+    window.scrollTo(0, 0);
+}
+
+// Payment method selection
+document.querySelectorAll('.payment-method-option').forEach(option => {
+    option.addEventListener('click', function() {
+        const status = this.dataset.status;
+        document.getElementById('form_payment_status').value = status;
+        document.getElementById('payment_status').value = status;
+    });
+});
+</script>
+
 <?php customer_page_end(); ?>

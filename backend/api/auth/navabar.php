@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/../../../router/Router.php';
+require_once __DIR__ . '/../../config/database.php';
 
 class NavbarManager {
     
@@ -9,6 +10,7 @@ class NavbarManager {
     private $full_name;
     private $email;
     private $current_page;
+    private $counts = [];
     
     public function __construct($session_data = null, $current_page = '') {
         if ($session_data) {
@@ -18,6 +20,126 @@ class NavbarManager {
             $this->email = $session_data['email'] ?? '';
         }
         $this->current_page = $current_page;
+
+        // Preload notification counts
+        $this->counts = $this->fetchCounts();
+    }
+
+    private function tableExists(string $table): bool {
+        global $mysqli;
+        $stmt = $mysqli->prepare('SELECT COUNT(*) AS found FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?');
+        if (!$stmt) return false;
+        $stmt->bind_param('s', $table);
+        $stmt->execute();
+        $res = $stmt->get_result();
+        $row = $res ? $res->fetch_assoc() : null;
+        $stmt->close();
+        return (int)($row['found'] ?? 0) > 0;
+    }
+
+    private function fetchCounts(): array {
+        global $mysqli;
+        $counts = [
+            'messages' => 0,
+            'bookings' => 0,
+            'reviews' => 0,
+            'payments' => 0,
+        ];
+
+        if (!$this->user_id) {
+            return $counts;
+        }
+
+        // Messages addressed to the user
+        if ($this->tableExists('messages')) {
+            $col_to = 'to_user_id';
+            $stmt = $mysqli->prepare("SELECT COUNT(*) AS c FROM messages WHERE {$col_to} = ?");
+            if ($stmt) {
+                $stmt->bind_param('i', $this->user_id);
+                $stmt->execute();
+                $res = $stmt->get_result();
+                $row = $res ? $res->fetch_assoc() : null;
+                $counts['messages'] = (int)($row['c'] ?? 0);
+                $stmt->close();
+            }
+        }
+
+        // Pending bookings for this user (role-aware)
+        if ($this->tableExists('bookings')) {
+            if ($this->user_role === 'provider') {
+                $stmt = $mysqli->prepare("SELECT COUNT(*) AS c FROM bookings WHERE provider_id = ? AND (status = 'pending' OR status = 'accepted')");
+                if ($stmt) {
+                    $stmt->bind_param('i', $this->user_id);
+                    $stmt->execute();
+                    $res = $stmt->get_result();
+                    $row = $res ? $res->fetch_assoc() : null;
+                    $counts['bookings'] = (int)($row['c'] ?? 0);
+                    $stmt->close();
+                }
+            } else {
+                $stmt = $mysqli->prepare("SELECT COUNT(*) AS c FROM bookings WHERE customer_id = ? AND (status = 'pending' OR status = 'accepted')");
+                if ($stmt) {
+                    $stmt->bind_param('i', $this->user_id);
+                    $stmt->execute();
+                    $res = $stmt->get_result();
+                    $row = $res ? $res->fetch_assoc() : null;
+                    $counts['bookings'] = (int)($row['c'] ?? 0);
+                    $stmt->close();
+                }
+            }
+        }
+
+        // Reviews: for provider, new reviews for them; for customer, reviews they've received (if any)
+        if ($this->tableExists('reviews')) {
+            if ($this->user_role === 'provider') {
+                $stmt = $mysqli->prepare("SELECT COUNT(*) AS c FROM reviews WHERE reviewee_id = ?");
+                if ($stmt) {
+                    $stmt->bind_param('i', $this->user_id);
+                    $stmt->execute();
+                    $res = $stmt->get_result();
+                    $row = $res ? $res->fetch_assoc() : null;
+                    $counts['reviews'] = (int)($row['c'] ?? 0);
+                    $stmt->close();
+                }
+            } else {
+                $stmt = $mysqli->prepare("SELECT COUNT(*) AS c FROM reviews WHERE reviewer_id = ?");
+                if ($stmt) {
+                    $stmt->bind_param('i', $this->user_id);
+                    $stmt->execute();
+                    $res = $stmt->get_result();
+                    $row = $res ? $res->fetch_assoc() : null;
+                    $counts['reviews'] = (int)($row['c'] ?? 0);
+                    $stmt->close();
+                }
+            }
+        }
+
+        // Payments: for customer, unpaid bookings; for provider, paid bookings not yet paid out (approx)
+        if ($this->tableExists('bookings')) {
+            if ($this->user_role === 'customer') {
+                $stmt = $mysqli->prepare("SELECT COUNT(*) AS c FROM bookings WHERE customer_id = ? AND (payment_status = 'unpaid' OR payment_status IS NULL)");
+                if ($stmt) {
+                    $stmt->bind_param('i', $this->user_id);
+                    $stmt->execute();
+                    $res = $stmt->get_result();
+                    $row = $res ? $res->fetch_assoc() : null;
+                    $counts['payments'] = (int)($row['c'] ?? 0);
+                    $stmt->close();
+                }
+            } elseif ($this->user_role === 'provider') {
+                $stmt = $mysqli->prepare("SELECT COUNT(*) AS c FROM bookings WHERE provider_id = ? AND payment_status = 'paid'");
+                if ($stmt) {
+                    $stmt->bind_param('i', $this->user_id);
+                    $stmt->execute();
+                    $res = $stmt->get_result();
+                    $row = $res ? $res->fetch_assoc() : null;
+                    $counts['payments'] = (int)($row['c'] ?? 0);
+                    $stmt->close();
+                }
+            }
+        }
+
+        return $counts;
     }
 
     /**
@@ -98,7 +220,7 @@ class NavbarManager {
                 'label' => 'Bookings',
                 'url' => Router::route('provider.bookings'),
                 'page' => 'bookings',
-                'badge' => '3 New'
+                'badge' => $this->counts['bookings'] > 0 ? $this->counts['bookings'] : null
             ],
             [
                 'icon' => 'briefcase',
@@ -116,13 +238,15 @@ class NavbarManager {
                 'icon' => 'message-circle',
                 'label' => 'Messages',
                 'url' => Router::route('provider.messages'),
-                'page' => 'messages'
+                'page' => 'messages',
+                'badge' => $this->counts['messages'] > 0 ? $this->counts['messages'] : null
             ],
             [
                 'icon' => 'star',
                 'label' => 'Reviews',
                 'url' => Router::route('provider.reviews'),
-                'page' => 'reviews'
+                'page' => 'reviews',
+                'badge' => $this->counts['reviews'] > 0 ? $this->counts['reviews'] : null
             ],
             [
                 'icon' => 'settings',
@@ -149,7 +273,8 @@ class NavbarManager {
                 'icon' => 'calendar',
                 'label' => 'My Bookings',
                 'url' => Router::route('customer.bookings'),
-                'page' => 'bookings'
+                'page' => 'bookings',
+                'badge' => $this->counts['bookings'] > 0 ? $this->counts['bookings'] : null
             ],
             [
                 'icon' => 'heart',
@@ -161,19 +286,22 @@ class NavbarManager {
                 'icon' => 'message-circle',
                 'label' => 'Messages',
                 'url' => Router::route('customer.messages'),
-                'page' => 'messages'
+                'page' => 'messages',
+                'badge' => $this->counts['messages'] > 0 ? $this->counts['messages'] : null
             ],
             [
                 'icon' => 'star',
                 'label' => 'Reviews',
                 'url' => Router::route('customer.reviews'),
-                'page' => 'reviews'
+                'page' => 'reviews',
+                'badge' => $this->counts['reviews'] > 0 ? $this->counts['reviews'] : null
             ],
             [
                 'icon' => 'credit-card',
                 'label' => 'Payments',
                 'url' => Router::route('customer.payments'),
-                'page' => 'payments'
+                'page' => 'payments',
+                'badge' => $this->counts['payments'] > 0 ? $this->counts['payments'] : null
             ],
             [
                 'icon' => 'settings',

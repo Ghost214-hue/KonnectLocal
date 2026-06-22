@@ -23,6 +23,7 @@ class Router {
             'provider.settings' => '/KonnectLocal/frontend/provider/settings.php',
             'customer.dashboard' => '/KonnectLocal/frontend/auth/Dashboard.php',
             'customer.bookings' => '/KonnectLocal/frontend/customer/bookings.php',
+            'customer.services' => '/KonnectLocal/frontend/customer/services.php',
             'customer.saved' => '/KonnectLocal/frontend/customer/saved.php',
             'customer.messages' => '/KonnectLocal/frontend/customer/messages.php',
             'customer.reviews' => '/KonnectLocal/frontend/customer/reviews.php',
@@ -40,7 +41,11 @@ class Router {
     }
 
     public static function encode(string $path): string {
-        return rawurlencode(base64_encode($path));
+        // Use URL-safe base64 (base64url) without padding to avoid characters
+        // that may be decoded by Apache (like '/') which break rewrite rules.
+        $b64 = base64_encode($path);
+        $b64url = strtr(rtrim($b64, '='), '+/', '-_');
+        return $b64url;
     }
 
     public static function decode(string $encoded): ?string {
@@ -48,9 +53,20 @@ class Router {
         if ($encoded === '') {
             return null;
         }
+        // Try base64url (no padding) first.
+        $b64 = strtr($encoded, '-_', '+/');
+        $mod4 = strlen($b64) % 4;
+        if ($mod4 > 0) {
+            $b64 .= str_repeat('=', 4 - $mod4);
+        }
+        $decoded = base64_decode($b64, true);
+        if ($decoded !== false) {
+            return $decoded;
+        }
 
-        $decoded = base64_decode(rawurldecode($encoded), true);
-        return $decoded === false ? null : $decoded;
+        // Fallback: support legacy rawurlencoded base64 strings.
+        $decoded2 = base64_decode(rawurldecode($encoded), true);
+        return $decoded2 === false ? null : $decoded2;
     }
 
     public static function isEncoded(string $value): bool {
