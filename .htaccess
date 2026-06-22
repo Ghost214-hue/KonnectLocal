@@ -1,0 +1,12 @@
+# Enable mod_rewrite rules for pretty redirect URLs
+RewriteEngine On
+RewriteBase /KonnectLocal/
+
+# Don't rewrite existing files or directories
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [L]
+
+# Rewrite a single path-segment (base64 encoded target) to router/redirect.php
+# Allow percent-encoded characters (%, hex), letters, digits, dot, dash, underscore, and equals
+RewriteRule ^([A-Za-z0-9_%=.-]+)$ router/redirect.php?to=$1 [L,QSA]
