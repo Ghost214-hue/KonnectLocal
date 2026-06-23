@@ -214,6 +214,9 @@ function customer_list_services(mysqli $mysqli, int $limit = 50): array
         $price_col ? "COALESCE(s.{$price_col},0) AS price" : "0 AS price",
         $desc_col ? "COALESCE(s.{$desc_col},'') AS description" : "'' AS description",
         "COALESCE(u.full_name, 'Provider') AS provider_name",
+        // include provider id for linking and optionally provider profile picture
+        $provider_col ? "s.{$provider_col} AS provider_id" : "NULL AS provider_id",
+        (customer_column_exists($mysqli, 'users', 'profile_picture') ? "COALESCE(u.profile_picture, '') AS provider_picture" : "'' AS provider_picture"),
     ];
 
     $join = $provider_col ? "LEFT JOIN users u ON u.id = s.{$provider_col}" : "LEFT JOIN users u ON 0=1";
@@ -239,6 +242,9 @@ function customer_get_messages(mysqli $mysqli, int $customer_id): array
 
     $body_column = customer_column_exists($mysqli, 'messages', 'message') ? 'message' : 'body';
     $created_column = customer_column_exists($mysqli, 'messages', 'created_at') ? 'm.created_at' : 'm.id';
+    // include provider profile picture if column exists
+    $provider_picture_select = customer_column_exists($mysqli, 'users', 'profile_picture') ? "COALESCE(u.profile_picture, '') AS provider_picture," : "'' AS provider_picture,";
+
     $stmt = $mysqli->prepare(
         "SELECT m.id,
                 m.from_user_id AS sender_id,
@@ -246,6 +252,7 @@ function customer_get_messages(mysqli $mysqli, int $customer_id): array
                 IF(m.from_user_id = ?, m.to_user_id, m.from_user_id) AS provider_id,
                 m.{$body_column} AS message,
                 {$created_column} AS created_at,
+                {$provider_picture_select}
                 COALESCE(u.full_name, 'Provider') AS provider_name
          FROM messages m
          LEFT JOIN users u ON u.id = IF(m.from_user_id = ?, m.to_user_id, m.from_user_id)
@@ -404,23 +411,148 @@ function customer_handle_post(mysqli $mysqli, int $customer_id): void
         $email = trim($_POST['email'] ?? '');
         $phone = trim($_POST['phone'] ?? '');
         if ($full_name !== '' && filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            // Handle optional profile picture upload if the column exists
+            $has_picture = customer_column_exists($mysqli, 'users', 'profile_picture');
+            $uploaded_path = null;
+            if ($has_picture && isset($_FILES['profile_picture']) && $_FILES['profile_picture']['error'] === UPLOAD_ERR_OK) {
+                $tmp = $_FILES['profile_picture']['tmp_name'];
+                $name = basename($_FILES['profile_picture']['name']);
+                $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+                $allowed = ['png','jpg','jpeg','webp','gif'];
+                $maxBytes = 2 * 1024 * 1024; // 2 MB
+
+                if (in_array($ext, $allowed, true) && filesize($tmp) <= $maxBytes) {
+                    $uploadDir = __DIR__ . '/../../../frontend/assets/uploads/avatars';
+                    if (!is_dir($uploadDir)) {
+                        @mkdir($uploadDir, 0755, true);
+                    }
+                    $filename = 'usr_' . $customer_id . '_' . time() . '.' . $ext;
+                    $dest = $uploadDir . '/' . $filename;
+
+                    // Validate image
+                    $imgInfo = @getimagesize($tmp);
+                    if ($imgInfo === false) {
+                        // not an image
+                    } else {
+                        // Try to resize to max 800x800 for storage (keep reasonable size)
+                        $maxDim = 800;
+                        $width = $imgInfo[0];
+                        $height = $imgInfo[1];
+                        $ratio = $width / $height;
+                        $newW = $width;
+                        $newH = $height;
+                        if ($width > $maxDim || $height > $maxDim) {
+                            if ($ratio >= 1) {
+                                $newW = $maxDim;
+                                $newH = (int)($maxDim / $ratio);
+                            } else {
+                                $newH = $maxDim;
+                                $newW = (int)($maxDim * $ratio);
+                            }
+                        }
+
+                        $resized = false;
+                        if (function_exists('imagecreatetruecolor')) {
+                            switch ($imgInfo[2]) {
+                                case IMAGETYPE_JPEG:
+                                    $src = imagecreatefromjpeg($tmp);
+                                    break;
+                                case IMAGETYPE_PNG:
+                                    $src = imagecreatefrompng($tmp);
+                                    break;
+                                case IMAGETYPE_GIF:
+                                    $src = imagecreatefromgif($tmp);
+                                    break;
+                                case IMAGETYPE_WEBP:
+                                    if (function_exists('imagecreatefromwebp')) {
+                                        $src = imagecreatefromwebp($tmp);
+                                    } else {
+                                        $src = false;
+                                    }
+                                    break;
+                                default:
+                                    $src = false;
+                            }
+
+                            if ($src !== false) {
+                                $dst = imagecreatetruecolor($newW, $newH);
+                                // Preserve PNG transparency
+                                if ($imgInfo[2] === IMAGETYPE_PNG || $imgInfo[2] === IMAGETYPE_WEBP) {
+                                    imagealphablending($dst, false);
+                                    imagesavealpha($dst, true);
+                                }
+                                imagecopyresampled($dst, $src, 0, 0, 0, 0, $newW, $newH, $width, $height);
+                                // Save using appropriate function
+                                $saved = false;
+                                switch ($imgInfo[2]) {
+                                    case IMAGETYPE_JPEG:
+                                        $saved = imagejpeg($dst, $dest, 85);
+                                        break;
+                                    case IMAGETYPE_PNG:
+                                        $saved = imagepng($dst, $dest);
+                                        break;
+                                    case IMAGETYPE_GIF:
+                                        $saved = imagegif($dst, $dest);
+                                        break;
+                                    case IMAGETYPE_WEBP:
+                                        if (function_exists('imagewebp')) {
+                                            $saved = imagewebp($dst, $dest, 85);
+                                        }
+                                        break;
+                                }
+                                if ($saved) {
+                                    $resized = true;
+                                }
+                                imagedestroy($src);
+                                imagedestroy($dst);
+                            }
+                        }
+
+                        // Fallback: if resizing failed, move uploaded file directly
+                        if (!$resized) {
+                            @move_uploaded_file($tmp, $dest);
+                        }
+
+                        // Store a web-accessible path
+                        $uploaded_path = '/KonnectLocal/frontend/assets/uploads/avatars/' . $filename;
+                    }
+                }
+            }
+
+            // Build update statement depending on available columns
+            $parts = ['full_name = ?', 'email = ?'];
+            $types = 'ss';
+            $values = [$full_name, $email];
+
             if (customer_column_exists($mysqli, 'users', 'phone')) {
-                $stmt = $mysqli->prepare('UPDATE users SET full_name = ?, email = ?, phone = ? WHERE id = ?');
-                if ($stmt) {
-                    $stmt->bind_param('sssi', $full_name, $email, $phone, $customer_id);
-                }
-            } else {
-                $stmt = $mysqli->prepare('UPDATE users SET full_name = ?, email = ? WHERE id = ?');
-                if ($stmt) {
-                    $stmt->bind_param('ssi', $full_name, $email, $customer_id);
-                }
+                $parts[] = 'phone = ?';
+                $types .= 's';
+                $values[] = $phone;
             }
-            if ($stmt && $stmt->execute()) {
-                $_SESSION['kl_user']['full_name'] = $full_name;
-                $_SESSION['kl_user']['email'] = $email;
-                $_SESSION['success_message'] = 'Profile updated successfully.';
+
+            if ($has_picture && $uploaded_path !== null) {
+                $parts[] = 'profile_picture = ?';
+                $types .= 's';
+                $values[] = $uploaded_path;
             }
+
+            $types .= 'i';
+            $values[] = $customer_id;
+
+            $sql = 'UPDATE users SET ' . implode(', ', $parts) . ' WHERE id = ?';
+            $stmt = $mysqli->prepare($sql);
             if ($stmt) {
+                $refs = [];
+                foreach ($values as $k => $v) $refs[$k] = &$values[$k];
+                $stmt->bind_param($types, ...$refs);
+                if ($stmt->execute()) {
+                    $_SESSION['kl_user']['full_name'] = $full_name;
+                    $_SESSION['kl_user']['email'] = $email;
+                    if ($has_picture && $uploaded_path !== null) {
+                        $_SESSION['kl_user']['profile_picture'] = $uploaded_path;
+                    }
+                    $_SESSION['success_message'] = 'Profile updated successfully.';
+                }
                 $stmt->close();
             }
         }

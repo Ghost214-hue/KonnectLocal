@@ -44,7 +44,11 @@ $short_name = htmlspecialchars($name_parts[0] ?? '');
     </a>
 
     <div class="kl-user-card">
-        <div class="kl-avatar"><?= $initials ?></div>
+        <?php if (!empty($user_info['profile_picture'])): ?>
+            <img src="<?= htmlspecialchars($user_info['profile_picture']) ?>" class="kl-avatar-img" alt="avatar">
+        <?php else: ?>
+            <div class="kl-avatar"><?= $initials ?></div>
+        <?php endif; ?>
         <div class="kl-user-info">
             <p class="kl-user-name"><?= htmlspecialchars($user_info['full_name']) ?></p>
             <p class="kl-user-email"><?= htmlspecialchars($user_info['email']) ?></p>
@@ -80,6 +84,25 @@ $short_name = htmlspecialchars($name_parts[0] ?? '');
     </div>
 </aside>
 
+<style>
+.kl-avatar-img {
+    width: 40px;
+    height: 40px;
+    border-radius: 8px;
+    object-fit: cover;
+}
+
+.kl-avatar-img.sm {
+    width: 32px;
+    height: 32px;
+}
+
+.kl-avatar-img.lg {
+    width: 64px;
+    height: 64px;
+}
+</style>
+
 <div class="kl-main">
     <header class="kl-topbar">
         <div class="kl-topbar-left">
@@ -101,7 +124,11 @@ $short_name = htmlspecialchars($name_parts[0] ?? '');
                 <span class="kl-bell-dot"></span>
             </button>
             <div class="kl-topbar-user">
-                <div class="kl-avatar sm"><?= $initials ?></div>
+                <?php if (!empty($user_info['profile_picture'])): ?>
+                    <img src="<?= htmlspecialchars($user_info['profile_picture']) ?>" class="kl-avatar sm" alt="avatar">
+                <?php else: ?>
+                    <div class="kl-avatar sm"><?= $initials ?></div>
+                <?php endif; ?>
                 <div class="kl-topbar-user-text">
                     <span class="kl-topbar-name"><?= htmlspecialchars($user_info['full_name']) ?></span>
                     <span class="kl-topbar-role"><?= htmlspecialchars($role_info['label']) ?></span>

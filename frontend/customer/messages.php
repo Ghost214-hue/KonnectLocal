@@ -24,6 +24,7 @@ foreach ($all_messages as $msg) {
         $conversations[$pid] = [
             'provider_id' => $pid,
             'provider_name' => $msg['provider_name'],
+            'provider_picture' => $msg['provider_picture'] ?? '',
             'last_message' => $msg['message'],
             'last_created' => $msg['created_at'],
             'messages' => []
@@ -85,9 +86,13 @@ customer_page_start('Messages', 'messages');
                         <a href="?provider_id=<?= (int)$conv['provider_id'] ?>" 
                            class="block p-4 hover:bg-green-50 transition conversation-item <?= ($provider_id == $conv['provider_id']) ? 'bg-green-50 border-l-4 border-green-600' : '' ?>">
                             <div class="flex items-start gap-3">
-                                <div class="kl-avatar sm flex-shrink-0">
-                                    <?= strtoupper(substr($conv['provider_name'] ?? 'P', 0, 1)) ?>
-                                </div>
+                                        <div class="kl-avatar sm flex-shrink-0">
+                                            <?php if (!empty($conv['provider_picture'])): ?>
+                                                <img src="<?= htmlspecialchars($conv['provider_picture']) ?>" alt="<?= htmlspecialchars($conv['provider_name']) ?>" class="kl-avatar-img">
+                                            <?php else: ?>
+                                                <?= strtoupper(substr($conv['provider_name'] ?? 'P', 0, 1)) ?>
+                                            <?php endif; ?>
+                                        </div>
                                 <div class="flex-1 min-w-0">
                                     <div class="flex items-center justify-between gap-2">
                                         <div class="font-semibold text-gray-900 truncate text-sm">
@@ -117,7 +122,11 @@ customer_page_start('Messages', 'messages');
                 <div class="p-6 bg-gradient-to-br from-green-50 to-white">
                     <div class="flex items-start gap-4">
                         <div class="kl-avatar lg">
-                            <?= strtoupper(substr($active_provider['full_name'] ?? 'P', 0, 1)) ?>
+                            <?php if (!empty($active_provider['profile_picture'])): ?>
+                                <img src="<?= htmlspecialchars($active_provider['profile_picture']) ?>" alt="<?= htmlspecialchars($active_provider['full_name'] ?? 'Provider') ?>" class="kl-avatar-img lg">
+                            <?php else: ?>
+                                <?= strtoupper(substr($active_provider['full_name'] ?? 'P', 0, 1)) ?>
+                            <?php endif; ?>
                         </div>
                         <div class="flex-1">
                             <h2 class="text-xl font-bold text-gray-900 mb-1">
@@ -231,6 +240,20 @@ customer_page_start('Messages', 'messages');
     width: 64px;
     height: 64px;
     font-size: 28px;
+}
+
+.kl-avatar-img {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    object-fit: cover;
+}
+
+.kl-avatar-img.lg {
+    width: 64px;
+    height: 64px;
+    border-radius: 10px;
+    object-fit: cover;
 }
 
 .conversation-item {

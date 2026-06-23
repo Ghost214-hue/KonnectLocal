@@ -85,6 +85,15 @@ customer_page_start('Book Service', 'book-service');
                     <div class="kl-avatar md">
                         <?= strtoupper(substr($provider['full_name'] ?? 'P', 0, 1)) ?>
                     </div>
+                           <?php if (!empty($provider['profile_picture'])): ?>
+                           <div class="kl-avatar md">
+                               <img src="/KonnectLocal/frontend/assets/uploads/avatars/<?php echo htmlspecialchars($provider['profile_picture'], ENT_QUOTES); ?>" alt="<?php echo htmlspecialchars($provider['firstname'] . ' ' . $provider['lastname'], ENT_QUOTES); ?>" class="kl-avatar-img" />
+                           </div>
+                           <?php else: ?>
+                           <div class="kl-avatar md">
+                               <?php echo kl_avatar_initials($provider['firstname'] . ' ' . $provider['lastname']); ?>
+                           </div>
+                           <?php endif; ?>
                     <div class="flex-1">
                         <div class="flex items-center gap-2 mb-1">
                             <h3 class="font-semibold text-gray-900">

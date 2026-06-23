@@ -24,9 +24,16 @@ customer_page_start('Browse Services', 'saved');
 		<?php foreach ($services as $s): ?>
 			<div class="bg-white rounded-xl shadow-sm p-6">
 				<div class="flex items-start justify-between gap-3">
-					<div>
-						<p class="text-base font-bold text-gray-900"><?= htmlspecialchars($s['service_name'] ?? 'Service') ?></p>
-						<p class="text-xs text-gray-400 mt-1"><?= htmlspecialchars($s['provider_name'] ?? 'Provider') ?></p>
+					<div class="flex items-center gap-3">
+						<?php if (!empty($s['provider_picture'])): ?>
+							<img src="<?= htmlspecialchars($s['provider_picture']) ?>" alt="Provider" class="w-10 h-10 rounded-md object-cover">
+						<?php else: ?>
+							<div class="kl-avatar sm"><?= strtoupper(substr($s['provider_name'] ?? 'P', 0, 1)) ?></div>
+						<?php endif; ?>
+						<div>
+							<p class="text-base font-bold text-gray-900"><?= htmlspecialchars($s['service_name'] ?? 'Service') ?></p>
+							<p class="text-xs text-gray-400 mt-1"><?= htmlspecialchars($s['provider_name'] ?? 'Provider') ?></p>
+						</div>
 					</div>
 					<div class="text-right">
 						<p class="text-lg font-extrabold text-gray-900"><?= customer_money((float) $s['price']) ?></p>
