@@ -119,6 +119,7 @@ $signup_url = Router::route('auth.signup');
           </div>
         <?php endif; ?>
         <form method="POST" action="" novalidate>
+          <input type="hidden" name="kl_csrf_token" value="<?= htmlspecialchars($_SESSION['kl_csrf_token'] ?? '') ?>">
           <input type="hidden" name="redirect" value="<?= htmlspecialchars($redirect_token) ?>">
           <!-- Email -->
           <div class="mb-4">

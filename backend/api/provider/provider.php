@@ -154,7 +154,12 @@ function provider_get_bookings(mysqli $mysqli, int $provider_id, int $limit = 30
     $customer_id = provider_first_existing_column($mysqli, 'bookings', ['customer_id', 'user_id']);
     $order_column = provider_first_existing_column($mysqli, 'bookings', ['created_at', 'booking_date', 'scheduled_date', 'id']) ?? 'id';
 
-    $customer_select = "'Customer' AS customer_name, '' AS customer_email";
+    // include customer profile picture if available
+    if (provider_table_exists($mysqli, 'users') && provider_column_exists($mysqli, 'users', 'profile_picture')) {
+        $customer_select = "COALESCE(u.full_name, 'Customer') AS customer_name, COALESCE(u.email, '') AS customer_email, COALESCE(u.profile_picture, '') AS customer_picture";
+    } else {
+        $customer_select = "'Customer' AS customer_name, '' AS customer_email, '' AS customer_picture";
+    }
     $join = '';
     if ($customer_id !== null && provider_table_exists($mysqli, 'users')) {
         $customer_select = "COALESCE(u.full_name, 'Customer') AS customer_name, COALESCE(u.email, '') AS customer_email";
@@ -422,6 +427,108 @@ function provider_handle_post(mysqli $mysqli, int $provider_id): void
         $phone = trim($_POST['phone'] ?? '');
 
         if ($full_name !== '' && filter_var($email, FILTER_VALIDATE_EMAIL) && provider_table_exists($mysqli, 'users')) {
+            // Handle optional profile picture upload
+            $has_picture = provider_column_exists($mysqli, 'users', 'profile_picture');
+            $uploaded_path = null;
+            if ($has_picture && isset($_FILES['profile_picture']) && $_FILES['profile_picture']['error'] === UPLOAD_ERR_OK) {
+                $tmp = $_FILES['profile_picture']['tmp_name'];
+                $name = basename($_FILES['profile_picture']['name']);
+                $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+                $allowed = ['png','jpg','jpeg','webp','gif'];
+                $maxBytes = 2 * 1024 * 1024; // 2 MB
+
+                if (in_array($ext, $allowed, true) && filesize($tmp) <= $maxBytes) {
+                    $uploadDir = __DIR__ . '/../../../frontend/assets/uploads/avatars';
+                    if (!is_dir($uploadDir)) {
+                        @mkdir($uploadDir, 0755, true);
+                    }
+                    $filename = 'usr_' . $provider_id . '_' . time() . '.' . $ext;
+                    $dest = $uploadDir . '/' . $filename;
+
+                    $imgInfo = @getimagesize($tmp);
+                    if ($imgInfo === false) {
+                        // not an image
+                    } else {
+                        $maxDim = 800;
+                        $width = $imgInfo[0];
+                        $height = $imgInfo[1];
+                        $ratio = $width / $height;
+                        $newW = $width;
+                        $newH = $height;
+                        if ($width > $maxDim || $height > $maxDim) {
+                            if ($ratio >= 1) {
+                                $newW = $maxDim;
+                                $newH = (int)($maxDim / $ratio);
+                            } else {
+                                $newH = $maxDim;
+                                $newW = (int)($maxDim * $ratio);
+                            }
+                        }
+
+                        $resized = false;
+                        if (function_exists('imagecreatetruecolor')) {
+                            switch ($imgInfo[2]) {
+                                case IMAGETYPE_JPEG:
+                                    $src = imagecreatefromjpeg($tmp);
+                                    break;
+                                case IMAGETYPE_PNG:
+                                    $src = imagecreatefrompng($tmp);
+                                    break;
+                                case IMAGETYPE_GIF:
+                                    $src = imagecreatefromgif($tmp);
+                                    break;
+                                case IMAGETYPE_WEBP:
+                                    if (function_exists('imagecreatefromwebp')) {
+                                        $src = imagecreatefromwebp($tmp);
+                                    } else {
+                                        $src = false;
+                                    }
+                                    break;
+                                default:
+                                    $src = false;
+                            }
+
+                            if ($src !== false) {
+                                $dst = imagecreatetruecolor($newW, $newH);
+                                if ($imgInfo[2] === IMAGETYPE_PNG || $imgInfo[2] === IMAGETYPE_WEBP) {
+                                    imagealphablending($dst, false);
+                                    imagesavealpha($dst, true);
+                                }
+                                imagecopyresampled($dst, $src, 0, 0, 0, 0, $newW, $newH, $width, $height);
+                                $saved = false;
+                                switch ($imgInfo[2]) {
+                                    case IMAGETYPE_JPEG:
+                                        $saved = imagejpeg($dst, $dest, 85);
+                                        break;
+                                    case IMAGETYPE_PNG:
+                                        $saved = imagepng($dst, $dest);
+                                        break;
+                                    case IMAGETYPE_GIF:
+                                        $saved = imagegif($dst, $dest);
+                                        break;
+                                    case IMAGETYPE_WEBP:
+                                        if (function_exists('imagewebp')) {
+                                            $saved = imagewebp($dst, $dest, 85);
+                                        }
+                                        break;
+                                }
+                                if ($saved) {
+                                    $resized = true;
+                                }
+                                imagedestroy($src);
+                                imagedestroy($dst);
+                            }
+                        }
+
+                        if (!$resized) {
+                            @move_uploaded_file($tmp, $dest);
+                        }
+
+                        $uploaded_path = '/KonnectLocal/frontend/assets/uploads/avatars/' . $filename;
+                    }
+                }
+            }
+
             $columns = ['full_name = ?', 'email = ?'];
             $types = 'ss';
             $values = [$full_name, $email];
@@ -430,6 +537,12 @@ function provider_handle_post(mysqli $mysqli, int $provider_id): void
                 $columns[] = 'phone = ?';
                 $types .= 's';
                 $values[] = $phone;
+            }
+
+            if ($has_picture && $uploaded_path !== null) {
+                $columns[] = 'profile_picture = ?';
+                $types .= 's';
+                $values[] = $uploaded_path;
             }
 
             $types .= 'i';
@@ -445,6 +558,9 @@ function provider_handle_post(mysqli $mysqli, int $provider_id): void
                 if ($stmt->execute()) {
                     $_SESSION['kl_user']['full_name'] = $full_name;
                     $_SESSION['kl_user']['email'] = $email;
+                    if ($has_picture && $uploaded_path !== null) {
+                        $_SESSION['kl_user']['profile_picture'] = $uploaded_path;
+                    }
                     $_SESSION['success_message'] = 'Profile updated successfully.';
                 }
                 $stmt->close();
@@ -458,6 +574,38 @@ function provider_handle_post(mysqli $mysqli, int $provider_id): void
         provider_add_service($mysqli, $provider_id);
         provider_redirect_back();
     }
+    if ($action === "delete_service") {
+        $sid = (int)($_POST["service_id"] ?? 0);
+        if ($sid > 0) {
+            $stmt = $mysqli->prepare("DELETE FROM services WHERE id = ? AND provider_id = ?");
+            if ($stmt) {
+                $stmt->bind_param("ii", $sid, $provider_id);
+                $stmt->execute();
+                $stmt->close();
+                $_SESSION["success_message"] = "Service deleted.";
+            }
+        }
+        provider_redirect_back();
+    }
+
+    if ($action === "update_service") {
+        $sid = (int)($_POST["service_id"] ?? 0);
+        $name = trim($_POST["name"] ?? "");
+        $description = trim($_POST["description"] ?? "");
+        $category = trim($_POST["category"] ?? "");
+        $price = (float)($_POST["price"] ?? 0);
+        if ($sid > 0 && $name !== "") {
+            $stmt = $mysqli->prepare("UPDATE services SET name=?, description=?, category=?, price=? WHERE id=? AND provider_id=?");
+            if ($stmt) {
+                $stmt->bind_param("sssdii", $name, $description, $category, $price, $sid, $provider_id);
+                $stmt->execute();
+                $stmt->close();
+                $_SESSION["success_message"] = "Service updated.";
+            }
+        }
+        provider_redirect_back();
+    }
+
 
     if ($action === 'send_message') {
         $to_user = (int)($_POST['to_user_id'] ?? 0);
@@ -498,13 +646,16 @@ function provider_add_service(mysqli $mysqli, int $provider_id): void
     $types = '';
     $values = [];
 
+    // Set initial status to 'pending' so admin must approve
+    $initial_status = 'pending';
+
     $field_map = [
         [provider_first_existing_column($mysqli, 'services', ['provider_id', 'user_id']), 'i', $provider_id],
         [provider_first_existing_column($mysqli, 'services', ['name', 'title', 'service_name']), 's', $name],
         [provider_first_existing_column($mysqli, 'services', ['description']), 's', $description],
         [provider_first_existing_column($mysqli, 'services', ['category']), 's', $category],
-        [provider_first_existing_column($mysqli, 'services', ['status']), 's', 'active'],
-        [provider_first_existing_column($mysqli, 'services', ['is_active']), 'i', 1],
+        [provider_first_existing_column($mysqli, 'services', ['status']), 's', $initial_status],
+        [provider_first_existing_column($mysqli, 'services', ['is_active']), 'i', 0],
         [provider_first_existing_column($mysqli, 'services', ['price', 'base_price', 'hourly_rate']), 'd', $price],
         [provider_first_existing_column($mysqli, 'services', ['created_at']), 's', date('Y-m-d H:i:s')],
     ];
@@ -541,6 +692,49 @@ function provider_add_service(mysqli $mysqli, int $provider_id): void
         $_SESSION['success_message'] = 'Service added successfully.';
     }
     $stmt->close();
+
+    // Handle optional verification document uploads (if provided)
+    if (!empty($_FILES['verification_docs']) && is_array($_FILES['verification_docs']['tmp_name'])) {
+        $saved = [];
+        $upload_dir = __DIR__ . '/../../../frontend/assets/uploads/verifications/' . $provider_id . '/';
+        if (!is_dir($upload_dir)) {
+            @mkdir($upload_dir, 0755, true);
+        }
+
+        foreach ($_FILES['verification_docs']['tmp_name'] as $idx => $tmp) {
+            if (!is_uploaded_file($tmp)) continue;
+            $orig = $_FILES['verification_docs']['name'][$idx] ?? 'file';
+            $ext = pathinfo($orig, PATHINFO_EXTENSION);
+            $safe = preg_replace('/[^A-Za-z0-9._-]/', '_', pathinfo($orig, PATHINFO_FILENAME));
+            $filename = time() . '_' . bin2hex(random_bytes(4)) . '_' . $safe . ($ext ? '.' . $ext : '');
+            $dest = $upload_dir . $filename;
+            if (@move_uploaded_file($tmp, $dest)) {
+                // Store web-accessible path
+                $webpath = '/KonnectLocal/frontend/assets/uploads/verifications/' . $provider_id . '/' . $filename;
+                $saved[] = $webpath;
+            }
+        }
+
+        if (!empty($saved)) {
+            // If verifications table exists, insert a record
+            $vres = $mysqli->query("SHOW TABLES LIKE 'verifications'");
+            if ($vres && $vres->num_rows > 0) {
+                $docs_json = json_encode($saved);
+                $type = 'service';
+                $status = 'pending';
+                $stmt2 = $mysqli->prepare('INSERT INTO verifications (`user_id`,`type`,`status`,`documents`,`created_at`) VALUES (?, ?, ?, ?, NOW())');
+                if ($stmt2) {
+                    $stmt2->bind_param('isss', $provider_id, $type, $status, $docs_json);
+                    $stmt2->execute();
+                    $stmt2->close();
+                    $_SESSION['success_message'] = 'Service added and verification submitted.';
+                }
+            } else {
+                // Verifications table not present — leave files in uploads and notify user/admin
+                $_SESSION['success_message'] = 'Service added. Verification documents uploaded, admin review pending (verifications table missing).';
+            }
+        }
+    }
 }
 
 function provider_bootstrap(string $active_page): array

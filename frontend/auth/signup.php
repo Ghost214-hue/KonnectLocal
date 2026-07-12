@@ -100,6 +100,7 @@ $signin_url = Router::route('auth.signin');
 
         <!-- Regular form POST to the same page -->
         <form method="POST" action="" novalidate>
+          <input type="hidden" name="kl_csrf_token" value="<?= htmlspecialchars($_SESSION['kl_csrf_token'] ?? '') ?>">
           
           <!-- ✅ FIXED: Hidden role input INSIDE form -->
           <input type="hidden" id="roleInput" name="role" value="<?= htmlspecialchars($old_input['role'] ?? 'customer') ?>">

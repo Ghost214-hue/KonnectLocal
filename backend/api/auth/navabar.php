@@ -11,6 +11,7 @@ class NavbarManager {
     private $email;
     private $current_page;
     private $counts = [];
+    private $profile_picture = '';
     
     public function __construct($session_data = null, $current_page = '') {
         if ($session_data) {
@@ -18,6 +19,7 @@ class NavbarManager {
             $this->user_id = $session_data['id'] ?? null;
             $this->full_name = $session_data['full_name'] ?? 'User';
             $this->email = $session_data['email'] ?? '';
+            $this->profile_picture = $session_data['profile_picture'] ?? '';
         }
         $this->current_page = $current_page;
 
@@ -189,12 +191,6 @@ class NavbarManager {
                 'page' => 'revenue'
             ],
             [
-                'icon' => 'shield',
-                'label' => 'Moderation',
-                'url' => Router::route('admin.moderation'),
-                'page' => 'moderation'
-            ],
-            [
                 'icon' => 'settings',
                 'label' => 'Platform Settings',
                 'url' => Router::route('admin.settings'),
@@ -328,7 +324,8 @@ class NavbarManager {
             'full_name' => $this->full_name,
             'email' => $this->email,
             'role' => $this->user_role,
-            'role_label' => ucfirst($this->user_role)
+            'role_label' => ucfirst($this->user_role),
+            'profile_picture' => $this->profile_picture
         ];
     }
 
