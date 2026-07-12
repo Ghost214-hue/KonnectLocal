@@ -191,12 +191,6 @@ class NavbarManager {
                 'page' => 'revenue'
             ],
             [
-                'icon' => 'shield',
-                'label' => 'Moderation',
-                'url' => Router::route('admin.moderation'),
-                'page' => 'moderation'
-            ],
-            [
                 'icon' => 'settings',
                 'label' => 'Platform Settings',
                 'url' => Router::route('admin.settings'),

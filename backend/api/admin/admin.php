@@ -46,36 +46,77 @@ function admin_get_users(mysqli $mysqli, int $limit = 200): array
 
 function admin_get_verification_queue(mysqli $mysqli, int $limit = 100): array
 {
-    // If there's a verification table, use it; otherwise, use users with is_verified flag
-    $has_table = false;
-    $res = $mysqli->query("SHOW TABLES LIKE 'verifications'");
-    if ($res && $res->num_rows > 0) $has_table = true;
+    $combined = [];
 
-    if ($has_table) {
-        $stmt = $mysqli->prepare('SELECT v.id, v.user_id, v.type, v.status, COALESCE(u.full_name, "") AS full_name FROM verifications v LEFT JOIN users u ON u.id = v.user_id WHERE v.status = ? ORDER BY v.id DESC LIMIT ?');
+    // 1. Get pending verifications from verifications table (if it exists)
+    $res = $mysqli->query("SHOW TABLES LIKE 'verifications'");
+    if ($res && $res->num_rows > 0) {
+        $stmt = $mysqli->prepare('SELECT v.id, v.user_id, v.type, v.status, v.documents, COALESCE(u.full_name, "") AS full_name FROM verifications v LEFT JOIN users u ON u.id = v.user_id WHERE v.status = ? ORDER BY v.id DESC LIMIT ?');
         $status = 'pending';
         $stmt->bind_param('si', $status, $limit);
         $rows = admin_fetch_all($stmt);
         $stmt->close();
-        return $rows;
+        foreach ($rows as $row) {
+            $row['source'] = 'verification';
+            $combined[] = $row;
+        }
     }
 
-    // Fallback: look for users with is_verified = 0 and role=provider if column exists
-    $role = 'provider';
-    $has_is_verified = false;
-    $colres = $mysqli->query("SHOW COLUMNS FROM `users` LIKE 'is_verified'");
-    if ($colres && $colres->num_rows > 0) $has_is_verified = true;
+    // 2. Get pending services (status = 'pending') that need admin approval
+    if ($mysqli->query("SHOW TABLES LIKE 'services'")->num_rows > 0) {
+        $has_status = false;
+        $scol = $mysqli->query("SHOW COLUMNS FROM `services` LIKE 'status'");
+        if ($scol && $scol->num_rows > 0) $has_status = true;
 
-    if ($has_is_verified) {
-        $stmt = $mysqli->prepare('SELECT id AS id, id AS user_id, "profile" AS type, "pending" AS status, full_name FROM users WHERE role = ? AND (is_verified = 0 OR is_verified IS NULL) ORDER BY id DESC LIMIT ?');
-    } else {
-        // Column not present: return providers (treat all as pending)
-        $stmt = $mysqli->prepare('SELECT id AS id, id AS user_id, "profile" AS type, "pending" AS status, full_name FROM users WHERE role = ? ORDER BY id DESC LIMIT ?');
+        if ($has_status) {
+            $stmt = $mysqli->prepare(
+                "SELECT s.id AS service_id, s.id AS item_id, 'service' AS type, s.status AS status,
+                        COALESCE(s.name, s.title, s.service_name, 'Unnamed Service') AS service_name,
+                        COALESCE(u.full_name, 'Provider') AS provider_name,
+                        s.provider_id AS user_id,
+                        s.price, s.description,
+                        '' AS documents
+                 FROM services s
+                 LEFT JOIN users u ON u.id = s.provider_id
+                 WHERE s.status = 'pending'
+                 ORDER BY s.id DESC
+                 LIMIT ?"
+            );
+            if ($stmt) {
+                $stmt->bind_param('i', $limit);
+                $service_rows = admin_fetch_all($stmt);
+                $stmt->close();
+                foreach ($service_rows as $sr) {
+                    $sr['source'] = 'service';
+                    $combined[] = $sr;
+                }
+            }
+        }
     }
-    $stmt->bind_param('si', $role, $limit);
-    $rows = admin_fetch_all($stmt);
-    $stmt->close();
-    return $rows;
+
+    // 3. Fallback: get unverified providers (if no verifications or services tables)
+    if (empty($combined)) {
+        $role = 'provider';
+        $colres = $mysqli->query("SHOW COLUMNS FROM `users` LIKE 'is_verified'");
+        $has_is_verified = $colres && $colres->num_rows > 0;
+
+        if ($has_is_verified) {
+            $stmt = $mysqli->prepare('SELECT id AS user_id, "profile" AS type, "pending" AS status, full_name FROM users WHERE role = ? AND (is_verified = 0 OR is_verified IS NULL) ORDER BY id DESC LIMIT ?');
+        } else {
+            $stmt = $mysqli->prepare('SELECT id AS user_id, "profile" AS type, "pending" AS status, full_name FROM users WHERE role = ? ORDER BY id DESC LIMIT ?');
+        }
+        if ($stmt) {
+            $stmt->bind_param('si', $role, $limit);
+            $rows = admin_fetch_all($stmt);
+            $stmt->close();
+            foreach ($rows as $row) {
+                $row['source'] = 'user';
+                $combined[] = $row;
+            }
+        }
+    }
+
+    return $combined;
 }
 
 function admin_get_revenue_stats(mysqli $mysqli): array
@@ -144,6 +185,49 @@ function admin_handle_post(mysqli $mysqli, int $admin_id): void
                     $stmt->execute();
                     $stmt->close();
                     $_SESSION['success_message'] = 'User verification updated.';
+                }
+            }
+        }
+    }
+
+    if ($action === 'verify_service') {
+        $service_id = (int)($_POST['service_id'] ?? 0);
+        $approve = isset($_POST['approve']);
+        if ($service_id > 0 && $mysqli->query("SHOW TABLES LIKE 'services'")->num_rows > 0) {
+            $has_status = false;
+            $scol = $mysqli->query("SHOW COLUMNS FROM `services` LIKE 'status'");
+            if ($scol && $scol->num_rows > 0) $has_status = true;
+
+            $has_is_active = false;
+            $acol = $mysqli->query("SHOW COLUMNS FROM `services` LIKE 'is_active'");
+            if ($acol && $acol->num_rows > 0) $has_is_active = true;
+
+            if ($has_status) {
+                $new_status = $approve ? 'active' : 'rejected';
+                $stmt = $mysqli->prepare('UPDATE services SET status = ? WHERE id = ?');
+                if ($stmt) {
+                    $stmt->bind_param('si', $new_status, $service_id);
+                    $stmt->execute();
+                    $stmt->close();
+                    if ($has_is_active) {
+                        $new_active = $approve ? 1 : 0;
+                        $stmt2 = $mysqli->prepare('UPDATE services SET is_active = ? WHERE id = ?');
+                        if ($stmt2) {
+                            $stmt2->bind_param('ii', $new_active, $service_id);
+                            $stmt2->execute();
+                            $stmt2->close();
+                        }
+                    }
+                    $_SESSION['success_message'] = $approve ? 'Service approved and is now visible to customers.' : 'Service has been rejected.';
+                }
+            } elseif ($has_is_active) {
+                $new_active = $approve ? 1 : 0;
+                $stmt = $mysqli->prepare('UPDATE services SET is_active = ? WHERE id = ?');
+                if ($stmt) {
+                    $stmt->bind_param('ii', $new_active, $service_id);
+                    $stmt->execute();
+                    $stmt->close();
+                    $_SESSION['success_message'] = $approve ? 'Service approved.' : 'Service rejected.';
                 }
             }
         }

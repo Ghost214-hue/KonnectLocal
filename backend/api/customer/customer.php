@@ -208,6 +208,18 @@ function customer_list_services(mysqli $mysqli, int $limit = 50): array
 
     $desc_col = customer_column_exists($mysqli, 'services', 'description') ? 'description' : null;
 
+    // Determine which status columns exist for filtering approved services
+    $has_status_col = customer_column_exists($mysqli, 'services', 'status');
+    $has_is_active_col = customer_column_exists($mysqli, 'services', 'is_active');
+
+    // Build status filter: only show approved/active services
+    $status_filter = '';
+    if ($has_status_col) {
+        $status_filter = "AND (s.`status` = 'active' OR s.`status` = 'approved')";
+    } elseif ($has_is_active_col) {
+        $status_filter = "AND s.`is_active` = 1";
+    }
+
     $select = [
         's.id',
         $name_col ? "s.{$name_col} AS service_name" : "'' AS service_name",
@@ -221,7 +233,7 @@ function customer_list_services(mysqli $mysqli, int $limit = 50): array
 
     $join = $provider_col ? "LEFT JOIN users u ON u.id = s.{$provider_col}" : "LEFT JOIN users u ON 0=1";
 
-    $sql = "SELECT " . implode(",\n                ", $select) . "\n         FROM services s\n         {$join}\n         ORDER BY s.{$order_col} DESC\n         LIMIT ?";
+    $sql = "SELECT " . implode(",\n                ", $select) . "\n         FROM services s\n         {$join}\n         WHERE 1=1 {$status_filter}\n         ORDER BY s.{$order_col} DESC\n         LIMIT ?";
 
     $stmt = $mysqli->prepare($sql);
     if (!$stmt) {

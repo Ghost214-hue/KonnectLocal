@@ -1,7 +1,18 @@
 <?php
 
-session_start();
+if (session_status() !== PHP_SESSION_ACTIVE) {
+    session_start();
+}
 require_once __DIR__ . '/../../router/Router.php';
+
+// Redirect to role-specific dashboard
+if (isset($_SESSION['kl_user'])) {
+    $role = $_SESSION['kl_user']['role'] ?? null;
+    if ($role && Router::getRoleDashboard($role) !== Router::getRouteMap()['auth.dashboard']) {
+        header('Location: ' . Router::makeRedirectUrl(Router::getRoleDashboard($role)));
+        exit();
+    }
+}
 
 if (!isset($_SESSION['kl_user'])) {
     header('Location: ' . Router::makeSignInUrl());

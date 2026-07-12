@@ -574,6 +574,38 @@ function provider_handle_post(mysqli $mysqli, int $provider_id): void
         provider_add_service($mysqli, $provider_id);
         provider_redirect_back();
     }
+    if ($action === "delete_service") {
+        $sid = (int)($_POST["service_id"] ?? 0);
+        if ($sid > 0) {
+            $stmt = $mysqli->prepare("DELETE FROM services WHERE id = ? AND provider_id = ?");
+            if ($stmt) {
+                $stmt->bind_param("ii", $sid, $provider_id);
+                $stmt->execute();
+                $stmt->close();
+                $_SESSION["success_message"] = "Service deleted.";
+            }
+        }
+        provider_redirect_back();
+    }
+
+    if ($action === "update_service") {
+        $sid = (int)($_POST["service_id"] ?? 0);
+        $name = trim($_POST["name"] ?? "");
+        $description = trim($_POST["description"] ?? "");
+        $category = trim($_POST["category"] ?? "");
+        $price = (float)($_POST["price"] ?? 0);
+        if ($sid > 0 && $name !== "") {
+            $stmt = $mysqli->prepare("UPDATE services SET name=?, description=?, category=?, price=? WHERE id=? AND provider_id=?");
+            if ($stmt) {
+                $stmt->bind_param("sssdii", $name, $description, $category, $price, $sid, $provider_id);
+                $stmt->execute();
+                $stmt->close();
+                $_SESSION["success_message"] = "Service updated.";
+            }
+        }
+        provider_redirect_back();
+    }
+
 
     if ($action === 'send_message') {
         $to_user = (int)($_POST['to_user_id'] ?? 0);
@@ -614,13 +646,16 @@ function provider_add_service(mysqli $mysqli, int $provider_id): void
     $types = '';
     $values = [];
 
+    // Set initial status to 'pending' so admin must approve
+    $initial_status = 'pending';
+
     $field_map = [
         [provider_first_existing_column($mysqli, 'services', ['provider_id', 'user_id']), 'i', $provider_id],
         [provider_first_existing_column($mysqli, 'services', ['name', 'title', 'service_name']), 's', $name],
         [provider_first_existing_column($mysqli, 'services', ['description']), 's', $description],
         [provider_first_existing_column($mysqli, 'services', ['category']), 's', $category],
-        [provider_first_existing_column($mysqli, 'services', ['status']), 's', 'active'],
-        [provider_first_existing_column($mysqli, 'services', ['is_active']), 'i', 1],
+        [provider_first_existing_column($mysqli, 'services', ['status']), 's', $initial_status],
+        [provider_first_existing_column($mysqli, 'services', ['is_active']), 'i', 0],
         [provider_first_existing_column($mysqli, 'services', ['price', 'base_price', 'hourly_rate']), 'd', $price],
         [provider_first_existing_column($mysqli, 'services', ['created_at']), 's', date('Y-m-d H:i:s')],
     ];

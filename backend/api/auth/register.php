@@ -1,15 +1,20 @@
 <?php
-/**
- * Register Backend - /backend/api/auth/register.php
- * 
- * CRITICAL: No output before session_start() or headers!
- */
 
-// ═══════════════════════════════════════════════════════════════
-// MUST be first line - no output before this!
-// ═══════════════════════════════════════════════════════════════
 if (session_status() !== PHP_SESSION_ACTIVE) {
     session_start();
+}
+
+// CSRF Token validation
+function validate_csrf_token(?string $token): bool {
+    if (empty($token) || empty($_SESSION['kl_csrf_token'])) {
+        return false;
+    }
+    return hash_equals($_SESSION['kl_csrf_token'], $token);
+}
+
+// Generate CSRF token if not exists
+if (empty($_SESSION['kl_csrf_token'])) {
+    $_SESSION['kl_csrf_token'] = bin2hex(random_bytes(32));
 }
 
 // Database connection
@@ -27,6 +32,24 @@ $old_input = [];
 // Process POST request
 // ═══════════════════════════════════════════════════════════════
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    
+    // Validate CSRF token for non-AJAX form submissions
+    if (strpos($_SERVER['CONTENT_TYPE'] ?? '', 'application/json') === false) {
+        $csrf_token = $_POST['kl_csrf_token'] ?? '';
+        if (!validate_csrf_token($csrf_token)) {
+            $errors['general'] = 'Invalid request. Please refresh and try again.';
+            if ($expects_json) {
+                header('Content-Type: application/json');
+                http_response_code(419);
+                echo json_encode(['success' => false, 'message' => $errors['general']]);
+                exit();
+            } else {
+                $_SESSION['reg_errors'] = ['general' => $errors['general']];
+                header('Location: ' . Router::makeRedirectUrl('auth.signup'), true, 302);
+                exit();
+            }
+        }
+    }
     
     // Store old input for form repopulation
     $old_input = [
@@ -100,9 +123,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $errors['role'] = 'Invalid role selected';
     }
 
-    // ─────────────────────────────────────────────────────────
-    // Check if email exists (only if no email validation errors)
-    // ─────────────────────────────────────────────────────────
     if (empty($errors['email'])) {
         $check_stmt = $mysqli->prepare('SELECT id FROM users WHERE email = ?');
         if ($check_stmt) {
@@ -169,9 +189,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 
-    // ─────────────────────────────────────────────────────────
-    // Handle validation errors
-    // ─────────────────────────────────────────────────────────
     if (!empty($errors)) {
         if ($expects_json) {
             header('Content-Type: application/json');
