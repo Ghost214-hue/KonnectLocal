@@ -11,11 +11,26 @@ $queue = admin_get_verification_queue($mysqli, 100);
 $verifications = array_filter($queue, fn($i) => $i['source'] === 'verification' || $i['source'] === 'user');
 $pending_services = array_filter($queue, fn($i) => $i['source'] === 'service');
 
+/**
+ * Normalize a stored document reference into a browser-loadable URL.
+ * Some rows store a full root-relative path (from provider_verification.php's
+ * uploader), others store only a bare filename — this makes both work and
+ * fixes the "Object not found" 404 on the raw filename case.
+ */
+function kl_doc_url(string $doc): string {
+    $doc = trim($doc);
+    if ($doc === '') return '';
+    if (preg_match('#^https?://#i', $doc)) return $doc;   // already absolute
+    if ($doc[0] === '/') return $doc;                      // already root-relative
+    // bare filename fallback — assume it lives in the verification uploads folder
+    return '/KonnectLocal/frontend/assets/uploads/verification/' . ltrim($doc, '/');
+}
+
 admin_page_start('Verification Queue', 'verification');
 ?>
 <div class="mb-8">
-    <h1 class="text-2xl font-extrabold text-gray-900">Verification & Approval Queue</h1>
-    <p class="text-sm text-gray-500 mt-1">Approve or reject pending provider verifications and service listings.</p>
+    <h1 class="text-2xl font-extrabold text-white">Verification & Approval Queue</h1>
+    <p class="text-sm text-emerald-100 mt-1">Approve or reject pending provider verifications and service listings.</p>
 </div>
 
 <?php if (isset($_SESSION['success_message'])): ?>
@@ -30,7 +45,7 @@ admin_page_start('Verification Queue', 'verification');
     <div class="px-6 py-5 border-b border-gray-100 bg-gradient-to-r from-amber-50 to-yellow-50">
         <div class="flex items-center gap-3">
             <div class="w-10 h-10 rounded-lg bg-amber-500 flex items-center justify-center">
-                <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <svg class="w-5 h-5 text-black" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/>
                 </svg>
             </div>
@@ -84,7 +99,7 @@ admin_page_start('Verification Queue', 'verification');
                                         <p class="text-xs font-semibold text-gray-700 mb-2">Verification Documents (<?= count($docs) ?>)</p>
                                         <div class="flex flex-wrap gap-2">
                                             <?php foreach ($docs as $doc): ?>
-                                                <a href="<?= htmlspecialchars($doc) ?>" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 bg-white text-blue-700 rounded-lg border border-blue-200 hover:bg-blue-100 transition">View Document</a>
+                                                <a href="<?= htmlspecialchars(kl_doc_url($doc)) ?>" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 bg-white text-blue-700 rounded-lg border border-blue-200 hover:bg-blue-100 transition">View Document</a>
                                             <?php endforeach; ?>
                                         </div>
                                     </div>
@@ -95,7 +110,7 @@ admin_page_start('Verification Queue', 'verification');
                                 <form method="post">
                                     <input type="hidden" name="action" value="verify_service">
                                     <input type="hidden" name="service_id" value="<?= (int)($item['service_id'] ?? $item['item_id'] ?? 0) ?>">
-                                    <button name="approve" class="px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-semibold rounded-lg transition shadow-sm">Approve ✓</button>
+                                    <button name="approve" class="px-4 py-2 bg-green-600 hover:bg-green-700 text-black text-sm font-semibold rounded-lg transition shadow-sm">Approve ✓</button>
                                 </form>
                                 <form method="post">
                                     <input type="hidden" name="action" value="verify_service">
@@ -116,7 +131,7 @@ admin_page_start('Verification Queue', 'verification');
     <div class="px-6 py-5 border-b border-gray-100 bg-gradient-to-r from-blue-50 to-indigo-50">
         <div class="flex items-center gap-3">
             <div class="w-10 h-10 rounded-lg bg-blue-500 flex items-center justify-center">
-                <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <svg class="w-5 h-5 text-black" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
                 </svg>
             </div>
@@ -170,7 +185,7 @@ admin_page_start('Verification Queue', 'verification');
                                         <p class="text-xs font-semibold text-gray-700 mb-1.5">Verification Documents (<?= count($docs) ?>)</p>
                                         <div class="flex flex-wrap gap-1.5">
                                             <?php foreach ($docs as $doc): ?>
-                                                <a href="<?= htmlspecialchars($doc) ?>" target="_blank" rel="noopener" class="text-xs font-semibold px-2.5 py-1 bg-white text-blue-700 rounded-lg border border-blue-200 hover:bg-blue-100 transition">View Document</a>
+                                                <a href="<?= htmlspecialchars(kl_doc_url($doc)) ?>" target="_blank" rel="noopener" class="text-xs font-semibold px-2.5 py-1 bg-white text-blue-700 rounded-lg border border-blue-200 hover:bg-blue-100 transition">View Document</a>
                                             <?php endforeach; ?>
                                         </div>
                                     </div>
@@ -181,7 +196,7 @@ admin_page_start('Verification Queue', 'verification');
                                 <form method="post">
                                     <input type="hidden" name="action" value="verify_user">
                                     <input type="hidden" name="user_id" value="<?= (int)($item['user_id'] ?? 0) ?>">
-                                    <button name="approve" class="px-3 py-1.5 bg-green-600 hover:bg-green-700 text-white text-xs font-semibold rounded-lg transition">Approve</button>
+                                    <button name="approve" class="px-3 py-1.5 bg-green-600 hover:bg-green-700 text-black text-xs font-semibold rounded-lg transition">Approve</button>
                                 </form>
                                 <form method="post">
                                     <input type="hidden" name="action" value="verify_user">

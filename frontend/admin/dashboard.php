@@ -28,7 +28,7 @@ admin_page_start('Admin Dashboard', 'dashboard');
 ?>
 
 <!-- Welcome Banner - Enhanced -->
-<div class="relative overflow-hidden rounded-3xl mb-8 p-8 sm:p-12 text-white group"
+<div class="relative overflow-hidden rounded-3xl mb-8 p-8 sm:p-12 text-black group"
      style="background: linear-gradient(135deg, #0f172a 0%, #1e293b 25%, #334155 50%, #1e293b 75%, #0f172a 100%);">
     <!-- Animated gradient background -->
     <div class="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent"></div>
@@ -58,10 +58,10 @@ admin_page_start('Admin Dashboard', 'dashboard');
         <div class="shrink-0 bg-gradient-to-br from-violet-500/20 to-purple-600/10 backdrop-blur-lg border border-white/20 rounded-2xl px-6 py-4 space-y-1">
             <div class="flex items-center gap-2">
                 <span class="w-2.5 h-2.5 bg-violet-400 rounded-full animate-pulse"></span>
-                <span class="text-xs font-bold uppercase tracking-widest text-slate-300">Administrator</span>
+                <span class="text-xs font-bold uppercase tracking-widest text-slate-200">Administrator</span>
             </div>
             <p class="text-sm font-semibold text-white">System Online</p>
-            <p class="text-xs text-slate-400">All systems operational</p>
+            <p class="text-xs text-slate-200">All systems operational</p>
         </div>
     </div>
 </div>
@@ -109,7 +109,7 @@ admin_page_start('Admin Dashboard', 'dashboard');
         <!-- Enhanced header -->
         <div class="px-6 py-5 border-b border-gray-100 bg-gradient-to-r from-slate-50 via-slate-50 to-slate-100">
             <div class="flex items-center gap-3">
-                <div class="w-10 h-10 rounded-lg flex items-center justify-center text-white shadow-lg" 
+                <div class="w-10 h-10 rounded-lg flex items-center justify-center text-black shadow-lg" 
                      style="background: linear-gradient(135deg, #475569, #334155);">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25H12"/>
@@ -125,7 +125,7 @@ admin_page_start('Admin Dashboard', 'dashboard');
         <!-- Tools list -->
         <div class="p-5 space-y-3">
             <a href="<?= htmlspecialchars(Router::route('admin.users')) ?>"
-               class="flex items-center justify-between px-4 py-3 rounded-xl text-sm font-bold text-white transition-all duration-300 group/btn hover:shadow-lg active:scale-95"
+               class="flex items-center justify-between px-4 py-3 rounded-xl text-sm font-bold text-black transition-all duration-300 group/btn hover:shadow-lg active:scale-95"
                style="background: linear-gradient(135deg, #475569, #334155);">
                 <span>👥 Manage Users</span>
                 <svg class="w-4 h-4 opacity-70 group-hover/btn:translate-x-1 transition-transform" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3"/></svg>
@@ -158,7 +158,7 @@ admin_page_start('Admin Dashboard', 'dashboard');
         <!-- Header -->
         <div class="px-6 py-5 border-b border-gray-100 bg-gradient-to-r from-slate-50 via-blue-50 to-slate-100">
             <div class="flex items-center gap-3">
-                <div class="w-10 h-10 rounded-lg flex items-center justify-center text-white shadow-lg" 
+                <div class="w-10 h-10 rounded-lg flex items-center justify-center text-black shadow-lg" 
                      style="background: linear-gradient(135deg, #3b82f6, #2563eb);">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M18 7.5v3m0 0v3m0-3h3m-3 0h-3m-2.25-4.125a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0ZM3 19.235v-.11a6.375 6.375 0 0 1 12.75 0v.109A12.318 12.318 0 0 1 9.374 21c-2.331 0-4.512-.645-6.374-1.766Z"/>

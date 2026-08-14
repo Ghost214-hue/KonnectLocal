@@ -55,8 +55,8 @@ customer_page_start('Messages', 'messages');
 ?>
 
 <div class="mb-6">
-    <h1 class="text-2xl font-extrabold text-gray-900">Messages</h1>
-    <p class="text-sm text-gray-500 mt-1">Conversations with service providers about your bookings.</p>
+    <h1 class="text-2xl font-extrabold text-white">Messages</h1>
+    <p class="text-sm text-emerald-100 mt-1">Conversations with service providers about your bookings.</p>
 </div>
 
 <?php if (!customer_table_exists($ctx['mysqli'], 'messages')): ?>

@@ -9,8 +9,8 @@ $stats = admin_get_revenue_stats($mysqli);
 admin_page_start('Revenue & Payouts', 'revenue');
 ?>
 <div class="mb-6">
-    <h1 class="text-2xl font-extrabold text-gray-900">Revenue & Payouts</h1>
-    <p class="text-sm text-gray-500 mt-1">Overview of earnings and payouts.</p>
+    <h1 class="text-2xl font-extrabold text-white">Revenue & Payouts</h1>
+    <p class="text-sm text-emerald-100 mt-1">Overview of earnings and payouts.</p>
 </div>
 
 <div class="grid grid-cols-1 md:grid-cols-3 gap-4">

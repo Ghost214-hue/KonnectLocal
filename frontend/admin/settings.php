@@ -56,8 +56,8 @@ admin_page_start('Platform Settings', 'settings');
 ?>
 
 <div class="mb-6">
-    <h1 class="text-2xl font-extrabold text-gray-900">Admin Settings</h1>
-    <p class="text-sm text-gray-500 mt-1">Manage admin-level settings and preferences.</p>
+    <h1 class="text-2xl font-extrabold text-white">Admin Settings</h1>
+    <p class="text-sm text-emerald-100 mt-1">Manage admin-level settings and preferences.</p>
 </div>
 
 <?php if (!empty($success)): ?>

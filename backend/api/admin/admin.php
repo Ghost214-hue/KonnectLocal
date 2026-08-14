@@ -36,7 +36,7 @@ function admin_get_users(mysqli $mysqli, int $limit = 200): array
     if (!in_array('users', array_column($mysqli->query("SHOW TABLES")->fetch_all(MYSQLI_NUM), 0), true)) {
         return [];
     }
-    $stmt = $mysqli->prepare('SELECT id, full_name, email, role, profile_picture, created_at FROM users ORDER BY id DESC LIMIT ?');
+        $stmt = $mysqli->prepare('SELECT id, full_name, email, role, profile_picture, is_suspended, created_at FROM users ORDER BY id DESC LIMIT ?');
     if (!$stmt) return [];
     $stmt->bind_param('i', $limit);
     $rows = admin_fetch_all($stmt);
@@ -142,23 +142,63 @@ function admin_handle_post(mysqli $mysqli, int $admin_id): void
     if ($_SERVER['REQUEST_METHOD'] !== 'POST') return;
     $action = $_POST['action'] ?? '';
 
-    if ($action === 'user_toggle_active') {
+        if ($action === 'user_suspend') {
         $user_id = (int)($_POST['user_id'] ?? 0);
-        $active = isset($_POST['active']) ? (int)$_POST['active'] : 0;
+        $suspend = isset($_POST['suspend']) ? (int)$_POST['suspend'] : 0;
         if ($user_id > 0) {
-            // Ensure the column exists before attempting to update it
-            $colres = $mysqli->query("SHOW COLUMNS FROM `users` LIKE 'is_active'");
+            // `is_suspended` is the platform's deactivation flag on the users table.
+            $colres = $mysqli->query("SHOW COLUMNS FROM `users` LIKE 'is_suspended'");
             if ($colres && $colres->num_rows > 0) {
-                $stmt = $mysqli->prepare('UPDATE users SET is_active = ? WHERE id = ?');
+                $stmt = $mysqli->prepare('UPDATE users SET is_suspended = ? WHERE id = ?');
                 if ($stmt) {
-                    $stmt->bind_param('ii', $active, $user_id);
+                    $stmt->bind_param('ii', $suspend, $user_id);
                     $stmt->execute();
                     $stmt->close();
-                    $_SESSION['success_message'] = 'User updated.';
+                    $_SESSION['success_message'] = $suspend ? 'User suspended — they can no longer log in.' : 'User reactivated.';
                 }
             } else {
-                $_SESSION['success_message'] = 'User active toggle not supported: missing is_active column.';
+                $_SESSION['success_message'] = 'User suspend not supported: missing is_suspended column.';
             }
+        }
+    }
+
+        if ($action === 'user_delete') {
+        $user_id = (int)($_POST['user_id'] ?? 0);
+        // Never allow an admin to delete their own account.
+        if ($user_id > 0 && $user_id !== $admin_id) {
+            try {
+                $mysqli->query('START TRANSACTION');
+                // Remove dependents first — several tables use RESTRICT foreign keys on
+                // users, which would otherwise block the user row from being deleted.
+                // Each statement is guarded against missing tables; the whole block is
+                // wrapped in try/catch so any unexpected FK violation rolls back safely.
+                if ($mysqli->query("SHOW TABLES LIKE 'services'")->num_rows > 0)
+                    $mysqli->query("DELETE FROM services WHERE provider_id = $user_id");
+                if ($mysqli->query("SHOW TABLES LIKE 'provider_profiles'")->num_rows > 0)
+                    $mysqli->query("DELETE FROM provider_profiles WHERE user_id = $user_id");
+                if ($mysqli->query("SHOW TABLES LIKE 'reviews'")->num_rows > 0)
+                    $mysqli->query("DELETE FROM reviews WHERE reviewer_id = $user_id OR reviewee_id = $user_id");
+                if ($mysqli->query("SHOW TABLES LIKE 'messages'")->num_rows > 0)
+                    $mysqli->query("DELETE FROM messages WHERE from_user_id = $user_id OR to_user_id = $user_id");
+                if ($mysqli->query("SHOW TABLES LIKE 'bookings'")->num_rows > 0)
+                    $mysqli->query("DELETE FROM bookings WHERE provider_id = $user_id OR customer_id = $user_id");
+                if ($mysqli->query("SHOW TABLES LIKE 'payments'")->num_rows > 0)
+                    $mysqli->query("DELETE FROM payments WHERE provider_id = $user_id OR customer_id = $user_id");
+
+                $del = $mysqli->query("DELETE FROM users WHERE id = $user_id");
+                if ($del && $del->affected_rows > 0) {
+                    $mysqli->query('COMMIT');
+                    $_SESSION['success_message'] = 'User deleted.';
+                } else {
+                    $mysqli->query('ROLLBACK');
+                    $_SESSION['success_message'] = 'Could not delete this user: they are referenced by other records. Suspend them instead.';
+                }
+            } catch (\mysqli_sql_exception $e) {
+                $mysqli->query('ROLLBACK');
+                $_SESSION['success_message'] = 'Could not delete this user: ' . $e->getMessage();
+            }
+        } else {
+            $_SESSION['success_message'] = 'Cannot delete that user.';
         }
     }
 
@@ -166,27 +206,48 @@ function admin_handle_post(mysqli $mysqli, int $admin_id): void
         $user_id = (int)($_POST['user_id'] ?? 0);
         $approve = isset($_POST['approve']);
         if ($user_id > 0) {
-            // update verifications table if exists
+            $status = $approve ? 'approved' : 'rejected';
+
+            // Keep the verifications table in sync if it exists. Some pending
+            // items (the "profile" fallback ones sourced straight from users)
+            // have no row here yet — a blind UPDATE would silently affect 0
+            // rows, so check first and insert if needed.
             if ($mysqli->query("SHOW TABLES LIKE 'verifications'")->num_rows > 0) {
-                $status = $approve ? 'approved' : 'rejected';
-                $stmt = $mysqli->prepare('UPDATE verifications SET status = ? WHERE user_id = ?');
-                if ($stmt) {
+                $check = $mysqli->prepare('SELECT id FROM verifications WHERE user_id = ? LIMIT 1');
+                $check->bind_param('i', $user_id);
+                $check->execute();
+                $has_row = $check->get_result()->num_rows > 0;
+                $check->close();
+
+                if ($has_row) {
+                    $stmt = $mysqli->prepare('UPDATE verifications SET status = ? WHERE user_id = ?');
                     $stmt->bind_param('si', $status, $user_id);
-                    $stmt->execute();
-                    $stmt->close();
-                    $_SESSION['success_message'] = 'Verification updated.';
+                } else {
+                    $stmt = $mysqli->prepare("INSERT INTO verifications (user_id, type, status, documents) VALUES (?, 'profile', ?, '[]')");
+                    $stmt->bind_param('is', $user_id, $status);
                 }
-            } else {
-                // fallback: set is_verified on users
-                $isv = $approve ? 1 : 0;
-                $stmt = $mysqli->prepare('UPDATE users SET is_verified = ? WHERE id = ?');
                 if ($stmt) {
-                    $stmt->bind_param('ii', $isv, $user_id);
                     $stmt->execute();
                     $stmt->close();
-                    $_SESSION['success_message'] = 'User verification updated.';
                 }
             }
+
+            // Always sync the flag that the "profile" fallback query actually
+            // filters on (see admin_get_verification_queue step 3). Without
+            // this, profile-sourced items keep reappearing as pending no
+            // matter how many times they're approved.
+            $colres = $mysqli->query("SHOW COLUMNS FROM `users` LIKE 'is_verified'");
+            if ($colres && $colres->num_rows > 0) {
+                $isv = $approve ? 1 : 0;
+                $stmt2 = $mysqli->prepare('UPDATE users SET is_verified = ? WHERE id = ?');
+                if ($stmt2) {
+                    $stmt2->bind_param('ii', $isv, $user_id);
+                    $stmt2->execute();
+                    $stmt2->close();
+                }
+            }
+
+            $_SESSION['success_message'] = $approve ? 'Provider verified.' : 'Provider rejected.';
         }
     }
 

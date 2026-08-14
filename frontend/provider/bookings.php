@@ -12,8 +12,8 @@ provider_page_start('Provider Bookings', 'bookings');
 
 <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
     <div>
-        <h1 class="text-2xl font-extrabold text-gray-900">Booking Requests</h1>
-        <p class="text-sm text-gray-500 mt-1">Accept, complete, or reject customer service requests.</p>
+        <h1 class="text-2xl font-extrabold text-white">Booking Requests</h1>
+        <p class="text-sm text-emerald-100 mt-1">Accept, complete, or reject customer service requests.</p>
     </div>
     <a href="<?= htmlspecialchars(Router::route('provider.services')) ?>" class="inline-flex justify-center rounded-lg bg-green-600 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800">Manage services</a>
 </div>
@@ -55,6 +55,9 @@ provider_page_start('Provider Bookings', 'bookings');
                                         <button name="status" value="completed" class="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-800">Complete</button>
                                     <?php else: ?>
                                         <span class="text-xs text-gray-400">No action</span>
+                                    <?php endif; ?>
+                                    <?php if (!empty($booking['customer_id'])): ?>
+                                        <a href="<?= htmlspecialchars(Router::route('provider.messages')) ?>?customer_id=<?= (int) $booking['customer_id'] ?>" class="rounded-lg border border-green-200 px-3 py-1.5 text-xs font-bold text-green-700 hover:bg-green-50">Message</a>
                                     <?php endif; ?>
                                 </form>
                             </td>

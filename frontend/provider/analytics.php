@@ -10,8 +10,8 @@ provider_page_start('Provider Analytics', 'analytics');
 ?>
 
 <div class="mb-6">
-    <h1 class="text-2xl font-extrabold text-gray-900">Earnings Analytics</h1>
-    <p class="text-sm text-gray-500 mt-1">Track performance across bookings, revenue, and customer satisfaction.</p>
+    <h1 class="text-2xl font-extrabold text-white">Earnings Analytics</h1>
+    <p class="text-sm text-emerald-100 mt-1">Track performance across bookings, revenue, and customer satisfaction.</p>
 </div>
 
 <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">

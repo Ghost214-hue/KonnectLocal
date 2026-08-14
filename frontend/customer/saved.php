@@ -13,8 +13,8 @@ customer_page_start('Browse Services', 'saved');
 ?>
 
 <div class="mb-6">
-	<h1 class="text-2xl font-extrabold text-gray-900">Browse Services</h1>
-	<p class="text-sm text-gray-500 mt-1">Explore services added by local providers and request bookings.</p>
+	<h1 class="text-2xl font-extrabold text-white">Browse Services</h1>
+	<p class="text-sm text-emerald-100 mt-1">Explore services added by local providers and request bookings.</p>
 </div>
 
 <?php if (empty($services)): ?>

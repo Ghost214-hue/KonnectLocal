@@ -10,14 +10,14 @@ $ctx = admin_bootstrap('users');
 $mysqli = $ctx['mysqli'];
 $users = admin_get_users($mysqli, 200);
 
-// Detect whether the `is_active` column exists so we can safely show the toggle
-$has_is_active = false;
-$colres = $mysqli->query("SHOW COLUMNS FROM `users` LIKE 'is_active'");
-if ($colres && $colres->num_rows > 0) $has_is_active = true;
+// Detect whether the `is_suspended` column exists (used for the suspend/reactivate toggle)
+$has_is_suspended = false;
+$scol = $mysqli->query("SHOW COLUMNS FROM `users` LIKE 'is_suspended'");
+if ($scol && $scol->num_rows > 0) $has_is_suspended = true;
 
 // Calculate stats
 $total_users = count($users);
-$active_users = count(array_filter($users, fn($u) => ($u['is_active'] ?? 1)));
+$active_users = count(array_filter($users, fn($u) => !((int)($u['is_suspended'] ?? 0))));
 $role_stats = array_count_values(array_column($users, 'role'));
 
 admin_page_start('User Management', 'users');
@@ -25,8 +25,8 @@ admin_page_start('User Management', 'users');
 
 <!-- Header -->
 <div class="mb-8">
-    <h1 class="text-3xl font-bold text-gray-900">User Management</h1>
-    <p class="text-gray-600 mt-1">Oversee all registered users and manage platform access.</p>
+    <h1 class="text-3xl font-bold text-white">User Management</h1>
+    <p class="text-emerald-100 mt-1">Oversee all registered users and manage platform access.</p>
 </div>
 
 <!-- Stats Cards -->
@@ -112,12 +112,12 @@ admin_page_start('User Management', 'users');
                 <?php foreach ($users as $u): ?>
                     <tr class="hover:bg-gray-50 transition user-row" 
                         data-role="<?= htmlspecialchars($u['role'] ?? '') ?>"
-                        data-status="<?= ($u['is_active'] ?? 1) ? 'active' : 'inactive' ?>">
+                                                data-status="<?= ((int)($u['is_suspended'] ?? 0) === 1) ? 'inactive' : 'active' ?>">
                         
                         <!-- User Info -->
                         <td class="px-6 py-4">
                             <div class="flex items-center gap-3">
-                                <div class="w-10 h-10 rounded-lg bg-gradient-to-br from-blue-400 to-blue-600 flex items-center justify-center text-white font-bold text-sm">
+                                <div class="w-10 h-10 rounded-lg bg-gradient-to-br from-blue-400 to-blue-600 flex items-center justify-center text-black font-bold text-sm">
                                     <?= strtoupper(substr($u['full_name'] ?? 'U', 0, 1)) ?>
                                 </div>
                                 <div>
@@ -157,9 +157,9 @@ admin_page_start('User Management', 'users');
                         <!-- Status -->
                         <td class="px-6 py-4">
                             <div class="flex items-center gap-2">
-                                <div class="w-2 h-2 rounded-full <?= ($u['is_active'] ?? 1) ? 'bg-green-500' : 'bg-gray-400' ?>"></div>
-                                <span class="text-sm font-medium <?= ($u['is_active'] ?? 1) ? 'text-green-700' : 'text-gray-600' ?>">
-                                    <?= ($u['is_active'] ?? 1) ? 'Active' : 'Inactive' ?>
+                                                                <div class="w-2 h-2 rounded-full <?= ((int)($u['is_suspended'] ?? 0) === 1) ? 'bg-gray-400' : 'bg-green-500' ?>"></div>
+                                <span class="text-sm font-medium <?= ((int)($u['is_suspended'] ?? 0) === 1) ? 'text-gray-600' : 'text-green-700' ?>">
+                                    <?= ((int)($u['is_suspended'] ?? 0) === 1) ? 'Inactive' : 'Active' ?>
                                 </span>
                             </div>
                         </td>
@@ -177,26 +177,50 @@ admin_page_start('User Management', 'users');
                         <!-- Actions -->
                         <td class="px-6 py-4 text-right">
                             <div class="flex items-center justify-end gap-2">
-                                <button title="View details" class="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition">
+                                                                <?php
+                                    $suspended = ((int)($u['is_suspended'] ?? 0) === 1);
+                                    $user_json = htmlspecialchars(json_encode([
+                                        'id'        => (int)$u['id'],
+                                        'name'      => $u['full_name'] ?? '',
+                                        'email'     => $u['email'] ?? '',
+                                        'role'      => $u['role'] ?? '',
+                                        'joined'    => $u['created_at'] ? date('M d, Y', strtotime($u['created_at'])) : '-',
+                                        'suspended' => $suspended ? 1 : 0,
+                                    ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
+                                    $delName = addslashes(htmlspecialchars($u['full_name'] ?? 'this user'));
+                                ?>
+                                <!-- View details (modal) -->
+                                <button type="button" title="View details"
+                                        class="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition view-details-btn"
+                                        data-user="<?= $user_json ?>"
+                                        onclick="openUserDetails(this)">
                                     👁️
                                 </button>
-                                <?php if ($has_is_active): ?>
-                                    <form method="post" style="display:inline">
-                                        <input type="hidden" name="action" value="user_toggle_active">
-                                        <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">
-                                        <input type="hidden" name="active" value="<?= ($u['is_active'] ?? 1) ? 0 : 1 ?>">
-                                        <button type="submit" 
-                                                title="<?= ($u['is_active'] ?? 1) ? 'Deactivate' : 'Activate' ?>"
-                                                class="p-2 <?= ($u['is_active'] ?? 1) ? 'text-green-600 hover:bg-green-50' : 'text-gray-600 hover:bg-gray-50' ?> rounded-lg transition">
-                                            <?= ($u['is_active'] ?? 1) ? '✓' : '○' ?>
-                                        </button>
-                                    </form>
+
+                                <!-- Suspend / Activate toggle -->
+                                <?php if ($has_is_suspended): ?>
+                                <form method="post" style="display:inline"
+                                      onsubmit="return confirm('<?= $suspended ? 'Reactivate' : 'Suspend' ?> this user? This action is reversible.');">
+                                    <input type="hidden" name="action" value="user_suspend">
+                                    <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">
+                                    <input type="hidden" name="suspend" value="<?= $suspended ? 0 : 1 ?>">
+                                    <button type="submit"
+                                            title="<?= $suspended ? 'Reactivate' : 'Suspend' ?>"
+                                            class="p-2 <?= $suspended ? 'text-gray-600 hover:bg-gray-50' : 'text-green-600 hover:bg-green-50' ?> rounded-lg transition">
+                                        <?= $suspended ? '○' : '✓' ?>
+                                    </button>
+                                </form>
                                 <?php else: ?>
-                                    <button disabled title="Toggle not supported: missing is_active column" class="p-2 text-gray-400 rounded-lg opacity-60 cursor-not-allowed">N/A</button>
+                                <button disabled title="Toggle not supported: missing is_suspended column" class="p-2 text-gray-400 rounded-lg opacity-60 cursor-not-allowed">N/A</button>
                                 <?php endif; ?>
-                                <button title="Delete" class="p-2 text-red-600 hover:bg-red-50 rounded-lg transition">
-                                    🗑️
-                                </button>
+
+                                <!-- Delete (confirmed; removes user + own services) -->
+                                <form method="post" style="display:inline"
+                                      onsubmit="return confirm('Delete <?= $delName ?>? This removes the user and their services. This cannot be undone.');">
+                                    <input type="hidden" name="action" value="user_delete">
+                                    <input type="hidden" name="user_id" value="<?= (int)$u['id'] ?>">
+                                    <button type="submit" title="Delete" class="p-2 text-red-600 hover:bg-red-50 rounded-lg transition">🗑️</button>
+                                </form>
                             </div>
                         </td>
                     </tr>
@@ -310,6 +334,49 @@ searchInput.addEventListener('keyup', filterUsers);
 searchInput.addEventListener('change', filterUsers);
 roleFilter.addEventListener('change', filterUsers);
 statusFilter.addEventListener('change', filterUsers);
+</script>
+
+<!-- User details modal -->
+<div id="userDetailModal" class="hidden fixed inset-0 z-[70] flex items-center justify-center p-4">
+    <div class="absolute inset-0 bg-black/50" onclick="closeUserDetails()"></div>
+    <div class="relative card-elevated max-w-lg w-full p-6" onclick="event.stopPropagation()">
+        <div class="flex items-center justify-between mb-4">
+            <h3 class="text-lg font-bold text-gray-900">User Details</h3>
+            <button type="button" onclick="closeUserDetails()" class="text-gray-400 hover:text-gray-700 text-2xl leading-none" aria-label="Close">&times;</button>
+        </div>
+        <div id="userDetailBody" class="space-y-3 text-sm"></div>
+        <div class="mt-6 text-right">
+            <button type="button" onclick="closeUserDetails()" class="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg transition text-sm">Close</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Open the "View details" modal — user data is embedded on the button via data-user JSON.
+    function openUserDetails(btn) {
+        const d = JSON.parse(btn.getAttribute('data-user') || '{}');
+        const suspended = d.suspended === 1;
+        const body = document.getElementById('userDetailBody');
+        const initial = (d.name ? d.name : 'U').substring(0, 1).toUpperCase();
+        body.innerHTML =
+            '<div class="flex items-center gap-3">' +
+            '<div class="w-10 h-10 rounded-lg bg-gradient-to-br from-blue-400 to-blue-600 flex items-center justify-center text-black font-bold">' + initial + '</div>' +
+            '<div><div class="font-semibold text-gray-900">' + d.name + '</div>' +
+            '<div class="text-xs text-gray-500">Role: ' + d.role + '</div></div></div>' +
+            '<div class="grid grid-cols-2 gap-2 pt-2">' +
+            '<div class="text-gray-500">Email</div><div class="text-gray-800 break-all">' + d.email + '</div>' +
+            '<div class="text-gray-500">Status</div><div class="' + (suspended ? 'text-gray-600' : 'text-green-700 font-semibold') + '">' + (suspended ? 'Inactive (suspended)' : 'Active') + '</div>' +
+            '<div class="text-gray-500">Joined</div><div class="text-gray-800">' + d.joined + '</div>' +
+            '<div class="text-gray-500">User ID</div><div class="text-gray-800">#' + d.id + '</div>' +
+            '</div>';
+        document.getElementById('userDetailModal').classList.remove('hidden');
+    }
+    function closeUserDetails() {
+        document.getElementById('userDetailModal').classList.add('hidden');
+    }
+    document.getElementById('userDetailModal').addEventListener('click', function (e) {
+        if (e.target === this) closeUserDetails();
+    });
 </script>
 
 <?php admin_page_end(); ?>

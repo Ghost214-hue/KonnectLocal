@@ -20,6 +20,20 @@ if (!$service) {
 // Get provider info with rating
 $provider_id = (int)($service['provider_id'] ?? $service['user_id'] ?? 0);
 $provider = $provider_id ? customer_get_provider($ctx['mysqli'], $provider_id) : [];
+$provider_name = trim((string)($provider['full_name'] ?? ''));
+if ($provider_name === '') {
+    $provider_name = trim((string)(($provider['firstname'] ?? '') . ' ' . ($provider['lastname'] ?? '')));
+}
+if ($provider_name === '') {
+    $provider_name = 'Provider';
+}
+$provider_initial = strtoupper(substr($provider_name, 0, 1));
+$provider_picture = trim((string)($provider['profile_picture'] ?? ''));
+if ($provider_picture !== '' && strpos($provider_picture, '/KonnectLocal/') !== 0 && strpos($provider_picture, 'http') !== 0) {
+    $provider_picture = '/KonnectLocal/frontend/assets/uploads/avatars/' . ltrim($provider_picture, '/');
+}
+$service_title = $service['title'] ?? $service['name'] ?? $service['service_name'] ?? 'Service';
+$service_price = (float)($service['price'] ?? $service['base_price'] ?? $service['hourly_rate'] ?? 0);
 
 customer_page_start('Book Service', 'book-service');
 ?>
@@ -29,7 +43,7 @@ customer_page_start('Book Service', 'book-service');
 </div>
 
 <!-- Two-Step Booking Flow -->
-<div class="max-w-2xl mx-auto">
+<div class="max-w-4xl mx-auto">
     <!-- Step Indicator -->
     <div class="flex items-center gap-4 mb-8">
         <div class="flex-1">
@@ -56,90 +70,87 @@ customer_page_start('Book Service', 'book-service');
     <!-- Step 1: Service & Booking Details -->
     <div id="step-1" class="space-y-6">
         <!-- Service Card with Provider Profile -->
-        <div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-            <div class="p-6 border-b border-gray-100">
-                <h2 class="text-2xl font-bold text-gray-900 mb-4">
-                    <?= htmlspecialchars($service['title'] ?? $service['name'] ?? 'Service') ?>
-                </h2>
-                
-                <?php if (!empty($service['description'])): ?>
-                    <p class="text-gray-600 text-sm leading-relaxed mb-4">
-                        <?= htmlspecialchars($service['description']) ?>
-                    </p>
-                <?php endif; ?>
+        <div class="card-elevated overflow-hidden">
+            <div class="grid gap-0 md:grid-cols-5">
+                <div class="p-6 md:col-span-3">
+                    <div class="text-xs font-bold uppercase tracking-wide text-green-700 mb-3">Service request</div>
+                    <h2 class="text-2xl font-extrabold text-gray-950 mb-3">
+                        <?= htmlspecialchars($service_title) ?>
+                    </h2>
 
-                <div class="flex items-center justify-between pt-4 border-t border-gray-100">
-                    <div>
-                        <div class="text-3xl font-bold text-green-600">
-                            Ksh <?= number_format((float)($service['price'] ?? $service['base_price'] ?? 0), 0) ?>
-                        </div>
-                        <div class="text-xs text-gray-500 mt-1">Total service cost</div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Provider Profile Section -->
-            <?php if (!empty($provider)): ?>
-            <div class="p-6 bg-gradient-to-br from-gray-50 to-white">
-                <div class="flex items-start gap-4">
-                    <div class="kl-avatar md">
-                        <?= strtoupper(substr($provider['full_name'] ?? 'P', 0, 1)) ?>
-                    </div>
-                           <?php if (!empty($provider['profile_picture'])): ?>
-                           <div class="kl-avatar md">
-                               <img src="/KonnectLocal/frontend/assets/uploads/avatars/<?php echo htmlspecialchars($provider['profile_picture'], ENT_QUOTES); ?>" alt="<?php echo htmlspecialchars($provider['firstname'] . ' ' . $provider['lastname'], ENT_QUOTES); ?>" class="kl-avatar-img" />
-                           </div>
-                           <?php else: ?>
-                           <div class="kl-avatar md">
-                               <?php echo kl_avatar_initials($provider['firstname'] . ' ' . $provider['lastname']); ?>
-                           </div>
-                           <?php endif; ?>
-                    <div class="flex-1">
-                        <div class="flex items-center gap-2 mb-1">
-                            <h3 class="font-semibold text-gray-900">
-                                <?= htmlspecialchars($provider['full_name'] ?? 'Provider') ?>
-                            </h3>
-                        </div>
-                        
-                        <?php if ($provider['rating'] !== null && $provider['review_count'] > 0): ?>
-                        <div class="flex items-center gap-2 mb-3">
-                            <div class="flex items-center gap-1">
-                                <span class="text-yellow-400">★</span>
-                                <span class="font-semibold text-gray-900"><?= $provider['rating'] ?></span>
-                                <span class="text-xs text-gray-500">(<?= $provider['review_count'] ?> reviews)</span>
-                            </div>
-                        </div>
-                        <?php elseif ($provider['review_count'] == 0): ?>
-                        <div class="text-xs text-gray-500 mb-3">No reviews yet</div>
-                        <?php endif; ?>
-                        
-                        <p class="text-xs text-gray-600 mb-3">
-                            <?php
-                            $email = htmlspecialchars($provider['email'] ?? '');
-                            $phone = htmlspecialchars($provider['phone'] ?? '');
-                            if ($email) echo "📧 " . $email;
-                            if ($phone) echo ($email ? " • " : "") . "📱 " . $phone;
-                            if (!$email && !$phone) echo "Contact provider after booking";
-                            ?>
+                    <?php if (!empty($service['description'])): ?>
+                        <p class="text-sm leading-relaxed text-gray-600">
+                            <?= htmlspecialchars($service['description']) ?>
                         </p>
+                    <?php endif; ?>
 
-                        <a href="messages.php?provider_id=<?= (int)$provider_id ?>" class="inline-block px-3 py-2 text-xs font-medium text-green-600 bg-green-50 rounded-lg hover:bg-green-100 transition">
-                            💬 Message Provider
-                        </a>
+                    <div class="mt-6 rounded-xl border border-green-100 bg-green-50/80 p-4">
+                        <div class="text-xs font-semibold uppercase tracking-wide text-green-700">Total service cost</div>
+                        <div class="mt-1 text-3xl font-extrabold text-green-700">
+                            Ksh <?= number_format($service_price, 0) ?>
+                        </div>
                     </div>
                 </div>
+
+                <?php if (!empty($provider)): ?>
+                <div class="border-t border-gray-100 bg-gray-50/80 p-6 md:col-span-2 md:border-l md:border-t-0">
+                    <div class="flex items-start gap-4">
+                        <div class="kl-avatar md shrink-0">
+                            <?php if ($provider_picture !== ''): ?>
+                                <img src="<?= htmlspecialchars($provider_picture, ENT_QUOTES) ?>" alt="<?= htmlspecialchars($provider_name, ENT_QUOTES) ?>" class="kl-avatar-img md" />
+                            <?php else: ?>
+                                <?= htmlspecialchars($provider_initial) ?>
+                            <?php endif; ?>
+                        </div>
+                        <div class="min-w-0 flex-1">
+                            <div class="text-xs font-bold uppercase tracking-wide text-gray-500">Provider</div>
+                            <h3 class="mt-1 truncate text-lg font-bold text-gray-950">
+                                <?= htmlspecialchars($provider_name) ?>
+                            </h3>
+
+                            <?php if (($provider['rating'] ?? null) !== null && (int)($provider['review_count'] ?? 0) > 0): ?>
+                                <div class="mt-2 flex items-center gap-1 text-sm">
+                                    <span class="text-yellow-500">★</span>
+                                    <span class="font-bold text-gray-900"><?= htmlspecialchars((string)$provider['rating']) ?></span>
+                                    <span class="text-gray-500">(<?= (int)$provider['review_count'] ?> review<?= (int)$provider['review_count'] === 1 ? '' : 's' ?>)</span>
+                                </div>
+                            <?php else: ?>
+                                <div class="mt-2 text-sm text-gray-500">No reviews yet</div>
+                            <?php endif; ?>
+
+                            <div class="mt-4 space-y-1 text-xs text-gray-600">
+                                <?php if (!empty($provider['email'])): ?>
+                                    <div class="truncate">Email: <?= htmlspecialchars($provider['email']) ?></div>
+                                <?php endif; ?>
+                                <?php if (!empty($provider['phone'])): ?>
+                                    <div>Phone: <?= htmlspecialchars($provider['phone']) ?></div>
+                                <?php endif; ?>
+                                <?php if (empty($provider['email']) && empty($provider['phone'])): ?>
+                                    <div>Contact provider after booking.</div>
+                                <?php endif; ?>
+                            </div>
+
+                            <a href="<?= htmlspecialchars(Router::route('customer.messages')) ?>?provider_id=<?= (int)$provider_id ?>" class="mt-5 inline-flex w-full items-center justify-center rounded-lg bg-green-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-green-800">
+                                Message Provider
+                            </a>
+                        </div>
+                    </div>
+                </div>
+                <?php endif; ?>
             </div>
-            <?php endif; ?>
         </div>
 
         <!-- Booking Form -->
-        <form method="post" id="booking-form" class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+        <form method="post" id="booking-form" class="card-elevated p-6">
             <input type="hidden" name="action" value="request_service">
             <input type="hidden" name="service_id" value="<?= (int)$service['id'] ?>">
 
-            <h3 class="text-lg font-bold text-gray-900 mb-4">Schedule Your Booking</h3>
+            <div class="mb-5 flex flex-col gap-1">
+                <h3 class="text-lg font-extrabold text-gray-950">Schedule your booking</h3>
+                <p class="text-sm text-gray-500">Choose when you need the service and add any useful details.</p>
+            </div>
 
-            <div class="space-y-4">
+            <div class="grid gap-4 sm:grid-cols-2">
                 <div>
                     <label class="block text-sm font-medium text-gray-700 mb-2">Booking Date *</label>
                     <input type="date" name="booking_date" required 
@@ -155,7 +166,7 @@ customer_page_start('Book Service', 'book-service');
                     <p class="text-xs text-gray-500 mt-1">Preferred time for the service</p>
                 </div>
 
-                <div>
+                <div class="sm:col-span-2">
                     <label class="block text-sm font-medium text-gray-700 mb-2">Message (Optional)</label>
                     <textarea name="message" rows="3" 
                               class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent resize-none"
@@ -185,7 +196,7 @@ customer_page_start('Book Service', 'book-service');
                 <div class="flex justify-between items-start">
                     <div>
                         <div class="font-semibold text-gray-900">
-                            <?= htmlspecialchars($service['title'] ?? $service['name'] ?? 'Service') ?>
+                            <?= htmlspecialchars($service_title) ?>
                         </div>
                         <div class="text-xs text-gray-500 mt-1">
                             📅 <span id="summary-date"></span>
@@ -194,7 +205,7 @@ customer_page_start('Book Service', 'book-service');
                     </div>
                     <div class="text-right">
                         <div class="font-bold text-gray-900">
-                            Ksh <?= number_format((float)($service['price'] ?? $service['base_price'] ?? 0), 0) ?>
+                            Ksh <?= number_format($service_price, 0) ?>
                         </div>
                     </div>
                 </div>
@@ -202,11 +213,11 @@ customer_page_start('Book Service', 'book-service');
                 <?php if (!empty($provider)): ?>
                 <div class="flex items-center gap-2 pt-2">
                     <div class="kl-avatar sm">
-                        <?= strtoupper(substr($provider['full_name'] ?? 'P', 0, 1)) ?>
+                        <?= htmlspecialchars($provider_initial) ?>
                     </div>
                     <div class="text-sm">
                         <div class="font-medium text-gray-900">
-                            <?= htmlspecialchars($provider['full_name'] ?? 'Provider') ?>
+                            <?= htmlspecialchars($provider_name) ?>
                         </div>
                     </div>
                 </div>
@@ -216,11 +227,11 @@ customer_page_start('Book Service', 'book-service');
             <div class="space-y-3 pt-6">
                 <div class="flex justify-between text-sm text-gray-600">
                     <span>Service Cost</span>
-                    <span>Ksh <?= number_format((float)($service['price'] ?? $service['base_price'] ?? 0), 0) ?></span>
+                    <span>Ksh <?= number_format($service_price, 0) ?></span>
                 </div>
                 <div class="flex justify-between text-lg font-bold text-gray-900 pt-3 border-t border-gray-100">
                     <span>Total</span>
-                    <span class="text-green-600">Ksh <?= number_format((float)($service['price'] ?? $service['base_price'] ?? 0), 0) ?></span>
+                    <span class="text-green-600">Ksh <?= number_format($service_price, 0) ?></span>
                 </div>
             </div>
         </div>
@@ -304,6 +315,13 @@ customer_page_start('Book Service', 'book-service');
     height: 48px;
     font-size: 18px;
     border-radius: 8px;
+}
+
+.kl-avatar-img {
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    object-fit: cover;
 }
 
 .step-line {
