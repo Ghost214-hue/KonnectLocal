@@ -13,8 +13,8 @@ customer_page_start('Payments', 'payments');
 ?>
 
 <div class="mb-6">
-    <h1 class="text-2xl font-extrabold text-gray-900">Payments</h1>
-    <p class="text-sm text-gray-500 mt-1">View your payment history for completed bookings.</p>
+    <h1 class="text-2xl font-extrabold text-white">Payments</h1>
+    <p class="text-sm text-emerald-100 mt-1">View your payment history for completed bookings.</p>
 </div>
 
 <?php if (!customer_table_exists($ctx['mysqli'], 'payments')): ?>

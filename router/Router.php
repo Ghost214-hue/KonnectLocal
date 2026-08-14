@@ -4,6 +4,7 @@ class Router {
     public static function getRouteMap(): array {
         return [
             'home' => '/KonnectLocal/frontend/homepage.php',
+            'search' => '/KonnectLocal/frontend/search.php',
             'auth.signin' => '/KonnectLocal/frontend/auth/signin.php',
             'auth.signup' => '/KonnectLocal/frontend/auth/signup.php',
             'auth.logout' => '/KonnectLocal/backend/api/auth/logout.php',

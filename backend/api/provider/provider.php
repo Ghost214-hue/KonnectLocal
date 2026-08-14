@@ -600,7 +600,19 @@ function provider_handle_post(mysqli $mysqli, int $provider_id): void
                 $stmt->bind_param("sssdii", $name, $description, $category, $price, $sid, $provider_id);
                 $stmt->execute();
                 $stmt->close();
-                $_SESSION["success_message"] = "Service updated.";
+                // Strengthen approval: any edit returns the service to PENDING for admin review,
+                // so nothing edited is visible to customers until it is re-approved.
+                $reapprove = "Service updated and sent for re-approval.";
+                if (provider_column_exists($mysqli, 'services', 'status')) {
+                    $s = $mysqli->prepare("UPDATE services SET status='pending' WHERE id=? AND provider_id=?");
+                    if ($s) { $s->bind_param("ii", $sid, $provider_id); $s->execute(); $s->close(); }
+                    $reapprove = "Service updated. Since it was edited, it is pending admin approval before being shown to customers again.";
+                }
+                if (provider_column_exists($mysqli, 'services', 'is_active')) {
+                    $a = $mysqli->prepare("UPDATE services SET is_active=0 WHERE id=? AND provider_id=?");
+                    if ($a) { $a->bind_param("ii", $sid, $provider_id); $a->execute(); $a->close(); }
+                }
+                $_SESSION["success_message"] = $reapprove;
             }
         }
         provider_redirect_back();

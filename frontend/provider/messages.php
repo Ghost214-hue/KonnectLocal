@@ -50,8 +50,8 @@ provider_page_start('Provider Messages', 'messages');
 ?>
 
 <div class="mb-6">
-    <h1 class="text-2xl font-extrabold text-gray-900">Messages</h1>
-    <p class="text-sm text-gray-500 mt-1">Conversations with customers about bookings and services.</p>
+    <h1 class="text-2xl font-extrabold text-white">Messages</h1>
+    <p class="text-sm text-emerald-100 mt-1">Conversations with customers about bookings and services.</p>
 </div>
 
 <?php if (!provider_table_exists($ctx['mysqli'], 'messages')): ?>

@@ -8,8 +8,8 @@ $mysqli = $ctx['mysqli'];
 admin_page_start('Moderation', 'moderation');
 ?>
 <div class="mb-6">
-    <h1 class="text-2xl font-extrabold text-gray-900">Moderation</h1>
-    <p class="text-sm text-gray-500 mt-1">Review reported content and take action.</p>
+    <h1 class="text-2xl font-extrabold text-white">Moderation</h1>
+    <p class="text-sm text-emerald-100 mt-1">Review reported content and take action.</p>
 </div>
 
 <div class="bg-white rounded-xl shadow-sm p-6">

@@ -39,8 +39,8 @@ provider_page_start('Provider Services', 'services');
 </div>
 
 <div class="mb-8">
-    <h2 class="text-xl font-bold text-gray-900 mb-1">My Services</h2>
-    <p class="text-gray-600">List the work you offer so customers can compare, discover, and book you.</p>
+    <h2 class="text-xl font-bold text-white mb-1">My Services</h2>
+    <p class="text-emerald-100">List the work you offer so customers can compare, discover, and book you.</p>
 </div>
 
 <?php if (!$has_services_table): ?>

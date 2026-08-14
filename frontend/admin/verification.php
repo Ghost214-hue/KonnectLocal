@@ -14,8 +14,8 @@ $pending_services = array_filter($queue, fn($i) => $i['source'] === 'service');
 admin_page_start('Verification Queue', 'verification');
 ?>
 <div class="mb-8">
-    <h1 class="text-2xl font-extrabold text-gray-900">Verification & Approval Queue</h1>
-    <p class="text-sm text-gray-500 mt-1">Approve or reject pending provider verifications and service listings.</p>
+    <h1 class="text-2xl font-extrabold text-white">Verification & Approval Queue</h1>
+    <p class="text-sm text-emerald-100 mt-1">Approve or reject pending provider verifications and service listings.</p>
 </div>
 
 <?php if (isset($_SESSION['success_message'])): ?>
@@ -30,7 +30,7 @@ admin_page_start('Verification Queue', 'verification');
     <div class="px-6 py-5 border-b border-gray-100 bg-gradient-to-r from-amber-50 to-yellow-50">
         <div class="flex items-center gap-3">
             <div class="w-10 h-10 rounded-lg bg-amber-500 flex items-center justify-center">
-                <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <svg class="w-5 h-5 text-black" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/>
                 </svg>
             </div>
@@ -95,7 +95,7 @@ admin_page_start('Verification Queue', 'verification');
                                 <form method="post">
                                     <input type="hidden" name="action" value="verify_service">
                                     <input type="hidden" name="service_id" value="<?= (int)($item['service_id'] ?? $item['item_id'] ?? 0) ?>">
-                                    <button name="approve" class="px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-semibold rounded-lg transition shadow-sm">Approve ✓</button>
+                                    <button name="approve" class="px-4 py-2 bg-green-600 hover:bg-green-700 text-black text-sm font-semibold rounded-lg transition shadow-sm">Approve ✓</button>
                                 </form>
                                 <form method="post">
                                     <input type="hidden" name="action" value="verify_service">
@@ -116,7 +116,7 @@ admin_page_start('Verification Queue', 'verification');
     <div class="px-6 py-5 border-b border-gray-100 bg-gradient-to-r from-blue-50 to-indigo-50">
         <div class="flex items-center gap-3">
             <div class="w-10 h-10 rounded-lg bg-blue-500 flex items-center justify-center">
-                <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <svg class="w-5 h-5 text-black" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
                 </svg>
             </div>
@@ -181,7 +181,7 @@ admin_page_start('Verification Queue', 'verification');
                                 <form method="post">
                                     <input type="hidden" name="action" value="verify_user">
                                     <input type="hidden" name="user_id" value="<?= (int)($item['user_id'] ?? 0) ?>">
-                                    <button name="approve" class="px-3 py-1.5 bg-green-600 hover:bg-green-700 text-white text-xs font-semibold rounded-lg transition">Approve</button>
+                                    <button name="approve" class="px-3 py-1.5 bg-green-600 hover:bg-green-700 text-black text-xs font-semibold rounded-lg transition">Approve</button>
                                 </form>
                                 <form method="post">
                                     <input type="hidden" name="action" value="verify_user">

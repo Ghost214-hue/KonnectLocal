@@ -28,6 +28,20 @@ $expects_json = strpos($_SERVER['HTTP_ACCEPT'] ?? '', 'application/json') !== fa
 $errors = [];
 $old_input = [];
 
+// Preserve any "redirect" target across the signup → sign-in flow so a newly
+// created customer lands straight back on the service they wanted to book.
+$redirect_input = $_REQUEST['redirect'] ?? '';
+$redirect_path = Router::resolve($redirect_input);
+$redirect_token = $redirect_path ? Router::encode($redirect_path) : (Router::isEncoded($redirect_input) ? $redirect_input : '');
+
+function kl_append_redirect(string $url, string $token): string {
+    if ($token === '') return $url;
+    $sep = strpos($url, '?') === false ? '?' : '&';
+    return $url . $sep . 'redirect=' . rawurlencode($token);
+}
+$signin_url_rd = kl_append_redirect(Router::makeRedirectUrl('auth.signin'), $redirect_token);
+$signup_url_rd = kl_append_redirect(Router::makeRedirectUrl('auth.signup'), $redirect_token);
+
 // ═══════════════════════════════════════════════════════════════
 // Process POST request
 // ═══════════════════════════════════════════════════════════════
@@ -45,7 +59,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 exit();
             } else {
                 $_SESSION['reg_errors'] = ['general' => $errors['general']];
-                header('Location: ' . Router::makeRedirectUrl('auth.signup'), true, 302);
+                header('Location: ' . $signup_url_rd, true, 302);
                 exit();
             }
         }
@@ -172,12 +186,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     echo json_encode([
                         'success' => true,
                         'message' => 'Account created successfully!',
-                        'redirect' => Router::makeRedirectUrl('auth.signin')
+                        'redirect' => $signin_url_rd
                     ]);
                     exit();
                 } else {
-                    // 302 redirect - tells browser to fetch new page
-                    header('Location: ' . Router::makeRedirectUrl('auth.signin'), true, 302);
+                    // 302 redirect - tells browser to fetch next page, then sign in
+                    header('Location: ' . $signin_url_rd, true, 302);
                     exit();
                 }
             } else {
@@ -199,10 +213,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ]);
             exit();
         } else {
-            // Store errors in session and redirect back to signup
+            // Store errors in session and redirect back to signup (keeping the redirect target)
             $_SESSION['reg_errors'] = $errors;
             $_SESSION['reg_old'] = $old_input;
-            header('Location: ' . Router::makeRedirectUrl('auth.signup'), true, 302);
+            header('Location: ' . $signup_url_rd, true, 302);
             exit();
         }
     }

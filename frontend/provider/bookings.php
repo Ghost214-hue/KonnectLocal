@@ -12,8 +12,8 @@ provider_page_start('Provider Bookings', 'bookings');
 
 <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6">
     <div>
-        <h1 class="text-2xl font-extrabold text-gray-900">Booking Requests</h1>
-        <p class="text-sm text-gray-500 mt-1">Accept, complete, or reject customer service requests.</p>
+        <h1 class="text-2xl font-extrabold text-white">Booking Requests</h1>
+        <p class="text-sm text-emerald-100 mt-1">Accept, complete, or reject customer service requests.</p>
     </div>
     <a href="<?= htmlspecialchars(Router::route('provider.services')) ?>" class="inline-flex justify-center rounded-lg bg-green-600 px-4 py-2 text-sm font-semibold text-white hover:bg-green-800">Manage services</a>
 </div>

@@ -9,8 +9,8 @@ customer_page_start('Settings', 'settings');
 ?>
 
 <div class="mb-6">
-    <h1 class="text-2xl font-extrabold text-gray-900">Account Settings</h1>
-    <p class="text-sm text-gray-500 mt-1">Update your profile and contact information.</p>
+    <h1 class="text-2xl font-extrabold text-white">Account Settings</h1>
+    <p class="text-sm text-emerald-100 mt-1">Update your profile and contact information.</p>
 </div>
 
 <div class="bg-white rounded-xl shadow-sm p-6 max-w-3xl">

@@ -225,6 +225,7 @@ function customer_list_services(mysqli $mysqli, int $limit = 50): array
         $name_col ? "s.{$name_col} AS service_name" : "'' AS service_name",
         $price_col ? "COALESCE(s.{$price_col},0) AS price" : "0 AS price",
         $desc_col ? "COALESCE(s.{$desc_col},'') AS description" : "'' AS description",
+        (customer_column_exists($mysqli, 'services', 'category') ? "COALESCE(s.category,'') AS category" : "'' AS category"),
         "COALESCE(u.full_name, 'Provider') AS provider_name",
         // include provider id for linking and optionally provider profile picture
         $provider_col ? "s.{$provider_col} AS provider_id" : "NULL AS provider_id",
@@ -243,6 +244,116 @@ function customer_list_services(mysqli $mysqli, int $limit = 50): array
     $stmt->bind_param('i', $limit);
     $rows = customer_fetch_all($stmt);
     $stmt->close();
+    return $rows;
+}
+
+/**
+ * Public search across services + provider names.
+ * Location is applied only if a location-ish column exists, otherwise it is ignored.
+ */
+function customer_search_services(mysqli $mysqli, string $term = '', string $location = '', int $limit = 30): array
+{
+    if (!customer_table_exists($mysqli, 'services')) {
+        return [];
+    }
+
+    $provider_col = customer_column_exists($mysqli, 'services', 'provider_id') ? 'provider_id'
+        : (customer_column_exists($mysqli, 'services', 'user_id') ? 'user_id' : null);
+    $name_col = null;
+    foreach (['title', 'name', 'service_name'] as $c) {
+        if (customer_column_exists($mysqli, 'services', $c)) { $name_col = $c; break; }
+    }
+    $price_col = null;
+    foreach (['price', 'base_price', 'hourly_rate'] as $c) {
+        if (customer_column_exists($mysqli, 'services', $c)) { $price_col = $c; break; }
+    }
+    $cat_col  = customer_column_exists($mysqli, 'services', 'category') ? 'category' : null;
+    $desc_col = customer_column_exists($mysqli, 'services', 'description') ? 'description' : null;
+
+    // Only active/approved services
+    $status_filter = '';
+    if (customer_column_exists($mysqli, 'services', 'status')) {
+        $status_filter = "AND (s.`status` = 'active' OR s.`status` = 'approved')";
+    } elseif (customer_column_exists($mysqli, 'services', 'is_active')) {
+        $status_filter = 'AND s.`is_active` = 1';
+    }
+
+    $select = [
+        's.id',
+        $name_col  ? "s.{$name_col} AS service_name"      : "'' AS service_name",
+        $price_col ? "COALESCE(s.{$price_col},0) AS price" : "0 AS price",
+        $desc_col  ? "COALESCE(s.{$desc_col},'') AS description" : "'' AS description",
+        $cat_col   ? "COALESCE(s.{$cat_col},'') AS category"     : "'' AS category",
+        "COALESCE(u.full_name, 'Provider') AS provider_name",
+        $provider_col ? "s.{$provider_col} AS provider_id" : "NULL AS provider_id",
+        (customer_column_exists($mysqli, 'users', 'profile_picture') ? "COALESCE(u.profile_picture,'') AS provider_picture" : "'' AS provider_picture"),
+    ];
+    $join = $provider_col ? "LEFT JOIN users u ON u.id = s.{$provider_col}" : "LEFT JOIN users u ON 0=1";
+
+    $where = ['1=1'];
+    $where[] = $status_filter;
+    $types = '';
+    $values = [];
+
+    $term = trim($term);
+    if ($term !== '') {
+        $like = '%' . $term . '%';
+        $or = [];
+        if ($name_col)  { $or[] = "s.{$name_col} LIKE ?";  $types .= 's'; $values[] = $like; }
+        if ($cat_col)   { $or[] = "COALESCE(s.{$cat_col},'') LIKE ?"; $types .= 's'; $values[] = $like; }
+        if ($desc_col)  { $or[] = "COALESCE(s.{$desc_col},'') LIKE ?"; $types .= 's'; $values[] = $like; }
+        $or[] = "COALESCE(u.full_name,'') LIKE ?";
+        $types .= 's'; $values[] = $like;
+        $where[] = '(' . implode(' OR ', $or) . ')';
+    }
+
+    // Location – only if a location-ish column actually exists (services or users)
+    $location = trim($location);
+    $location_col = $provider_col ? null : null;
+    foreach (['location', 'city', 'area', 'town', 'region', 'county'] as $c) {
+        if (customer_column_exists($mysqli, 'services', $c)) { $location_col = ['services', $c]; break; }
+        if ($provider_col && customer_column_exists($mysqli, 'users', $c)) { $location_col = ['users', $c]; break; }
+    }
+    if ($location !== '' && $location_col) {
+        $where[] = "COALESCE({$location_col[0]}.{$location_col[1]},'') LIKE ?";
+        $types .= 's';
+        $values[] = '%' . $location . '%';
+    }
+
+    $order_col = customer_column_exists($mysqli, 'services', 'created_at') ? 'created_at' : 'id';
+    $sql = "SELECT " . implode(", ", $select) . "
+            FROM services s {$join}
+            WHERE " . implode(' ', $where) . "
+            ORDER BY s.{$order_col} DESC
+            LIMIT ?";
+
+    $stmt = $mysqli->prepare($sql);
+    if (!$stmt) {
+        return [];
+    }
+    if ($types !== '') {
+        $stmt->bind_param($types . 'i', ...array_merge($values, [$limit]));
+    } else {
+        $stmt->bind_param('i', $limit);
+    }
+    $rows = customer_fetch_all($stmt);
+    $stmt->close();
+
+    // Attach ratings if the reviews table exists
+    if (customer_table_exists($mysqli, 'reviews') && $provider_col) {
+        foreach ($rows as $i => $row) {
+            $stmt = $mysqli->prepare("SELECT COALESCE(AVG(r.rating),0) AS avg_rating, COUNT(*) AS review_count FROM reviews r WHERE r.reviewee_id = ?");
+            if ($stmt) {
+                $stmt->bind_param('i', $row['provider_id']);
+                $r = customer_fetch_all($stmt);
+                $stmt->close();
+                $rows[$i]['rating'] = isset($r[0]) ? round((float)$r[0]['avg_rating'], 1) : null;
+                $rows[$i]['review_count'] = (int)($r[0]['review_count'] ?? 0);
+            } else {
+                $rows[$i]['rating'] = null; $rows[$i]['review_count'] = 0;
+            }
+        }
+    }
     return $rows;
 }
 

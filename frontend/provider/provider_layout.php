@@ -13,7 +13,7 @@ function provider_page_start(string $title, string $active_page): void
     <link rel="stylesheet" href="/KonnectLocal/frontend/assets/css/output.css">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 </head>
-<body class="m-0 flex min-h-screen w-full" style="background: linear-gradient(135deg, #f0fdf4 0%, #ecfdf5 40%, #f0f9ff 70%, #fdf4ff 100%);">
+<body class="kl-page-bg m-0 flex min-h-screen w-full">
 <div class="kl-overlay" id="klOverlay" onclick="klToggleSidebar()"></div>
 <?php require __DIR__ . '/../components/navabar.php'; ?>
 <?php if (isset($_SESSION['success_message'])): ?>
@@ -45,7 +45,7 @@ function klToggleSidebar() {
 function provider_empty_state(string $title, string $message): void
 {
     ?>
-    <div class="bg-white/70 backdrop-blur-sm rounded-2xl border border-gray-100 shadow-sm p-12 text-center">
+    <div class="card-modern p-12 text-center">
         <div class="text-5xl mb-4">📋</div>
         <p class="text-lg font-bold text-gray-900"><?= htmlspecialchars($title) ?></p>
         <p class="text-sm text-gray-500 mt-2"><?= htmlspecialchars($message) ?></p>

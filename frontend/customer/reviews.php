@@ -14,8 +14,8 @@ customer_page_start('My Reviews', 'reviews');
 ?>
 
 <div class="mb-6">
-    <h1 class="text-2xl font-extrabold text-gray-900">My Reviews</h1>
-    <p class="text-sm text-gray-500 mt-1">Reviews you left for providers after completing jobs.</p>
+    <h1 class="text-2xl font-extrabold text-white">My Reviews</h1>
+    <p class="text-sm text-emerald-100 mt-1">Reviews you left for providers after completing jobs.</p>
 </div>
 
 <?php if (!customer_table_exists($ctx['mysqli'], 'reviews')): ?>

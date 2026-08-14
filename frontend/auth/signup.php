@@ -4,6 +4,14 @@ require_once __DIR__ . '/../../router/Router.php';
 
 $home_url = Router::route('home');
 $signin_url = Router::route('auth.signin');
+// Preserve a redirect target (e.g. a service being booked) so a new customer is
+// sent back to it after registering and signing in.
+$redirect_input = $_REQUEST['redirect'] ?? '';
+$redirect_path  = Router::resolve($redirect_input);
+$redirect_token = $redirect_path ? Router::encode($redirect_path) : (Router::isEncoded($redirect_input) ? $redirect_input : '');
+if ($redirect_token !== '') {
+    $signin_url .= (strpos($signin_url, '?') === false ? '?' : '&') . 'redirect=' . rawurlencode($redirect_token);
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -15,9 +23,9 @@ $signin_url = Router::route('auth.signin');
   <link href="/KonnectLocal/frontend/assets/css/output.css" rel="stylesheet">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 </head>
-<body class="min-h-screen flex">
+<body class="kl-page-bg min-h-screen flex">
   
-  <div class="gradient-left hidden lg:flex flex-col justify-between w-[480px] min-h-screen p-10 shrink-0">
+  <div class="gradient-left hidden lg:flex flex-col justify-between w-[480px] min-h-screen p-10 shrink-0 shadow-[24px_0_70px_rgba(6,78,59,0.20)]">
     <a href="<?= htmlspecialchars($home_url) ?>" class="flex items-center gap-2.5 no-underline">
       <div class="w-9 h-9 bg-emerald-600 rounded-lg flex items-center justify-center">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2">
@@ -54,11 +62,11 @@ $signin_url = Router::route('auth.signin');
         <?php endforeach; ?>
       </ul>
       <div class="grid grid-cols-2 gap-3">
-        <div class="bg-white/5 border border-white/10 rounded-xl p-4 backdrop-blur-sm">
+        <div class="rounded-xl border border-white/15 bg-white/10 p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] backdrop-blur-xl">
           <p class="text-xl font-bold text-white">10k+</p>
           <p class="text-gray-400 text-xs mt-0.5">Jobs Completed</p>
         </div>
-        <div class="bg-white/5 border border-white/10 rounded-xl p-4 backdrop-blur-sm">
+        <div class="rounded-xl border border-white/15 bg-white/10 p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] backdrop-blur-xl">
           <p class="text-xl font-bold text-white">500+</p>
           <p class="text-gray-400 text-xs mt-0.5">Verified Pros</p>
         </div>
@@ -68,54 +76,55 @@ $signin_url = Router::route('auth.signin');
   </div>
 
   <!-- RIGHT PANEL -->
-  <div class="flex-1 flex flex-col min-h-screen bg-gray-50">
-    <div class="lg:hidden flex items-center gap-2 px-6 py-5 bg-white border-b border-gray-100">
+  <div class="flex-1 flex flex-col min-h-screen">
+    <div class="lg:hidden flex items-center gap-2 px-6 py-5 bg-slate-900/60 border-b border-white/10 backdrop-blur-xl">
       <div class="w-8 h-8 bg-emerald-600 rounded-lg flex items-center justify-center">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2">
           <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>
         </svg>
       </div>
-      <span class="font-bold text-gray-900 text-lg">KonnectLocal</span>
+      <span class="font-bold text-white text-lg">Konnect<span class="text-emerald-400">Local</span></span>
     </div>
 
     <div class="flex-1 flex items-center justify-center px-6 py-10">
-      <div class="w-full max-w-[460px]">
+      <div class="card-glass w-full max-w-[460px] p-7">
         <div class="mb-7">
-          <h1 class="text-2xl font-bold text-gray-900">Create your account</h1>
-          <p class="text-gray-500 mt-1.5 text-sm">Join the community of trusted home service experts and owners.</p>
+          <h1 class="text-2xl font-bold text-white">Create your account</h1>
+          <p class="text-slate-400 mt-1.5 text-sm">Join the community of trusted home service experts and owners.</p>
         </div>
 
         <!-- Display general error message if any -->
         <?php if (!empty($errors['general'])): ?>
-          <div class="p-3 rounded-lg mb-5 text-sm bg-red-50 text-red-700 border border-red-200">
+          <div class="p-3 rounded-lg mb-5 text-sm bg-red-400/15 text-red-200 border border-red-300/30">
             <?= htmlspecialchars($errors['general']) ?>
           </div>
         <?php endif; ?>
 
         <!-- Role toggle (UI only – actual value stored in hidden input) -->
-        <div class="flex bg-gray-100 rounded-lg p-1 gap-1 mb-6" role="group">
-          <button type="button" class="role-btn flex-1 py-2 px-4 rounded-md text-sm font-medium transition-all <?= ($old_input['role'] ?? 'customer') === 'customer' ? 'active bg-white text-gray-900 shadow-sm' : '' ?>" data-role="customer">I'm a Customer</button>
-          <button type="button" class="role-btn flex-1 py-2 px-4 rounded-md text-sm font-medium transition-all <?= ($old_input['role'] ?? 'customer') === 'provider' ? 'active bg-white text-gray-900 shadow-sm' : '' ?>" data-role="provider">I'm a Provider</button>
+        <div class="flex rounded-xl border border-white/15 bg-white/[0.06] p-1 gap-1 mb-6 shadow-inset backdrop-blur-xl" role="group">
+          <button type="button" class="role-btn flex-1 py-2 px-4 rounded-md text-sm font-medium text-slate-200 transition-all <?= ($old_input['role'] ?? 'customer') === 'customer' ? 'active' : '' ?>" data-role="customer">I'm a Customer</button>
+          <button type="button" class="role-btn flex-1 py-2 px-4 rounded-md text-sm font-medium text-slate-200 transition-all <?= ($old_input['role'] ?? 'customer') === 'provider' ? 'active' : '' ?>" data-role="provider">I'm a Provider</button>
         </div>
 
         <!-- Regular form POST to the same page -->
         <form method="POST" action="" novalidate>
           <input type="hidden" name="kl_csrf_token" value="<?= htmlspecialchars($_SESSION['kl_csrf_token'] ?? '') ?>">
+          <input type="hidden" name="redirect" value="<?= htmlspecialchars($redirect_token) ?>">
           
           <!-- ✅ FIXED: Hidden role input INSIDE form -->
           <input type="hidden" id="roleInput" name="role" value="<?= htmlspecialchars($old_input['role'] ?? 'customer') ?>">
 
           <div class="grid grid-cols-2 gap-3 mb-4">
             <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1.5">Full Name</label>
-              <input type="text" name="full_name" value="<?= htmlspecialchars($old_input['full_name'] ?? '') ?>" class="w-full p-3 border border-gray-200 rounded-lg bg-gray-50 focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200 transition <?= isset($errors['full_name']) ? 'border-red-500 bg-red-50' : '' ?>">
+              <label class="block text-sm font-medium text-slate-300 mb-1.5">Full Name</label>
+              <input type="text" name="full_name" value="<?= htmlspecialchars($old_input['full_name'] ?? '') ?>" class="kl-input <?= isset($errors['full_name']) ? 'border-red-500/70 bg-red-500/10' : '' ?>">
               <?php if (isset($errors['full_name'])): ?>
                 <p class="text-red-500 text-xs mt-1"><?= htmlspecialchars($errors['full_name']) ?></p>
               <?php endif; ?>
             </div>
             <div>
-              <label class="block text-sm font-medium text-gray-700 mb-1.5">Phone Number</label>
-              <input type="tel" name="phone" value="<?= htmlspecialchars($old_input['phone'] ?? '') ?>" class="w-full p-3 border border-gray-200 rounded-lg bg-gray-50 focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200 transition <?= isset($errors['phone']) ? 'border-red-500 bg-red-50' : '' ?>">
+              <label class="block text-sm font-medium text-slate-300 mb-1.5">Phone Number</label>
+              <input type="tel" name="phone" value="<?= htmlspecialchars($old_input['phone'] ?? '') ?>" class="kl-input <?= isset($errors['phone']) ? 'border-red-500/70 bg-red-500/10' : '' ?>">
               <?php if (isset($errors['phone'])): ?>
                 <p class="text-red-500 text-xs mt-1"><?= htmlspecialchars($errors['phone']) ?></p>
               <?php endif; ?>
@@ -123,30 +132,30 @@ $signin_url = Router::route('auth.signin');
           </div>
 
           <div class="mb-4">
-            <label class="block text-sm font-medium text-gray-700 mb-1.5">Email Address</label>
-            <input type="email" name="email" value="<?= htmlspecialchars($old_input['email'] ?? '') ?>" class="w-full p-3 border border-gray-200 rounded-lg bg-gray-50 focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200 transition <?= isset($errors['email']) ? 'border-red-500 bg-red-50' : '' ?>">
+            <label class="block text-sm font-medium text-slate-300 mb-1.5">Email Address</label>
+            <input type="email" name="email" value="<?= htmlspecialchars($old_input['email'] ?? '') ?>" class="kl-input <?= isset($errors['email']) ? 'border-red-500/70 bg-red-500/10' : '' ?>">
             <?php if (isset($errors['email'])): ?>
               <p class="text-red-500 text-xs mt-1"><?= htmlspecialchars($errors['email']) ?></p>
             <?php endif; ?>
           </div>
 
           <div class="mb-4">
-            <label class="block text-sm font-medium text-gray-700 mb-1.5">Password</label>
+            <label class="block text-sm font-medium text-slate-300 mb-1.5">Password</label>
             <div class="relative">
-              <input type="password" id="password" name="password" class="w-full p-3 pr-11 border border-gray-200 rounded-lg bg-gray-50 focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200 transition <?= isset($errors['password']) ? 'border-red-500 bg-red-50' : '' ?>">
-              <button type="button" id="togglePwd" class="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">
+              <input type="password" id="password" name="password" class="kl-input pr-11 <?= isset($errors['password']) ? 'border-red-500/70 bg-red-500/10' : '' ?>">
+              <button type="button" id="togglePwd" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200">
                 <svg id="eyeOn" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
                 <svg id="eyeOff" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" class="hidden"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
               </button>
             </div>
             <div class="mt-2">
               <div class="flex gap-1 mb-1">
-                <div class="strength-bar flex-1 bg-gray-200" id="s1"></div>
-                <div class="strength-bar flex-1 bg-gray-200" id="s2"></div>
-                <div class="strength-bar flex-1 bg-gray-200" id="s3"></div>
-                <div class="strength-bar flex-1 bg-gray-200" id="s4"></div>
+                <div class="strength-bar flex-1 bg-white/10" id="s1"></div>
+                <div class="strength-bar flex-1 bg-white/10" id="s2"></div>
+                <div class="strength-bar flex-1 bg-white/10" id="s3"></div>
+                <div class="strength-bar flex-1 bg-white/10" id="s4"></div>
               </div>
-              <p class="text-xs text-gray-400" id="strengthLabel"></p>
+              <p class="text-xs text-slate-400" id="strengthLabel"></p>
             </div>
             <?php if (isset($errors['password'])): ?>
               <p class="text-red-500 text-xs mt-1"><?= htmlspecialchars($errors['password']) ?></p>
@@ -154,8 +163,8 @@ $signin_url = Router::route('auth.signin');
           </div>
 
           <div class="mb-5">
-            <label class="block text-sm font-medium text-gray-700 mb-1.5">Confirm Password</label>
-            <input type="password" name="confirm_password" class="w-full p-3 border border-gray-200 rounded-lg bg-gray-50 focus:bg-white focus:border-emerald-500 focus:ring-2 focus:ring-emerald-200 transition <?= isset($errors['confirm_password']) ? 'border-red-500 bg-red-50' : '' ?>">
+            <label class="block text-sm font-medium text-slate-300 mb-1.5">Confirm Password</label>
+            <input type="password" name="confirm_password" class="kl-input <?= isset($errors['confirm_password']) ? 'border-red-500/70 bg-red-500/10' : '' ?>">
             <?php if (isset($errors['confirm_password'])): ?>
               <p class="text-red-500 text-xs mt-1"><?= htmlspecialchars($errors['confirm_password']) ?></p>
             <?php endif; ?>
@@ -165,23 +174,62 @@ $signin_url = Router::route('auth.signin');
             <div class="custom-check mt-0.5" id="termsCheck"></div>
             <input type="hidden" name="agree_terms" value="0">
             <input type="checkbox" name="agree_terms" value="1" id="agreeTermsCheckbox" class="hidden" <?= isset($_POST['agree_terms']) ? 'checked' : '' ?>>
-            <label class="text-sm text-gray-600 cursor-pointer select-none" id="termsLabel">I agree to the <a href="#" class="text-emerald-600 font-medium hover:underline">Terms of Service</a> and <a href="#" class="text-emerald-600 font-medium hover:underline">Privacy Policy</a>.</label>
+            <label class="text-sm text-slate-300 cursor-pointer select-none" id="termsLabel">I agree to the <a href="#legal" class="text-emerald-400 font-medium hover:text-emerald-300 hover:underline" onclick="openLegal(event, 'terms')">Terms of Service</a> and <a href="#legal" class="text-emerald-400 font-medium hover:text-emerald-300 hover:underline" onclick="openLegal(event, 'privacy')">Privacy Policy</a>.</label>
           </div>
           <?php if (isset($errors['agree_terms'])): ?>
             <p class="text-red-500 text-xs -mt-4 mb-4"><?= htmlspecialchars($errors['agree_terms']) ?></p>
           <?php endif; ?>
 
-          <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-3 px-4 rounded-lg transition">
+          <button type="submit" class="btn-primary w-full">
             Create Account
           </button>
         </form>
 
-        <p class="text-center text-sm text-gray-500 mt-6">Already have an account? <a href="<?= htmlspecialchars($signin_url) ?>" class="text-emerald-600 font-semibold hover:underline">Sign In</a></p>
+        <p class="text-center text-sm text-slate-400 mt-6">Already have an account? <a href="<?= htmlspecialchars($signin_url) ?>" class="text-emerald-400 font-semibold hover:text-emerald-300 hover:underline">Sign In</a></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== LEGAL MODAL ==================== -->
+  <div id="legalModal" class="hidden fixed inset-0 z-[70] flex items-center justify-center p-4">
+    <div class="absolute inset-0 bg-black/50" onclick="closeLegal(event)"></div>
+    <div class="card-glass relative max-w-lg w-full max-h-[80vh] flex flex-col overflow-hidden">
+      <div class="flex items-center justify-between px-6 py-4 border-b border-white/10">
+        <h3 id="legalModalTitle" class="text-lg font-bold text-white">Terms of Service</h3>
+        <button type="button" onclick="closeLegal(event)" class="text-slate-300 hover:text-white text-2xl leading-none" aria-label="Close">&times;</button>
+      </div>
+      <div id="legalModalBody" class="px-6 py-4 overflow-y-auto text-sm text-slate-300"></div>
+      <div class="px-6 py-4 border-t border-white/10">
+        <button type="button" onclick="closeLegal(event)" class="btn-primary w-full py-2.5">Close</button>
       </div>
     </div>
   </div>
 
   <script>
+    // Legal modal
+    const LEGAL_CONTENT = {
+      terms: {
+        title: 'Terms of Service',
+        body: '<p>Welcome to KonnectLocal. By creating an account you agree to connect with vetted local professionals. This is a sample Terms of Service — replace it with your own legal text before launch.</p>'
+      },
+      privacy: {
+        title: 'Privacy Policy',
+        body: '<p>KonnectLocal respects your privacy. We collect only the information needed to connect you with local pros and to secure your account. This is a sample Privacy Policy — replace it with your own legal text before launch.</p>'
+      }
+    };
+    function openLegal(e, key) {
+      e.preventDefault();
+      e.stopPropagation();
+      const data = LEGAL_CONTENT[key];
+      document.getElementById('legalModalTitle').textContent = data.title;
+      document.getElementById('legalModalBody').innerHTML = data.body;
+      document.getElementById('legalModal').classList.remove('hidden');
+    }
+    function closeLegal(e) {
+      if (e) e.stopPropagation();
+      document.getElementById('legalModal').classList.add('hidden');
+    }
+
     // Role toggle (UI only – value stored in hidden input)
     const roleBtns = document.querySelectorAll('.role-btn');
     const roleInput = document.getElementById('roleInput');
