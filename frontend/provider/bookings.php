@@ -56,6 +56,9 @@ provider_page_start('Provider Bookings', 'bookings');
                                     <?php else: ?>
                                         <span class="text-xs text-gray-400">No action</span>
                                     <?php endif; ?>
+                                    <?php if (!empty($booking['customer_id'])): ?>
+                                        <a href="<?= htmlspecialchars(Router::route('provider.messages')) ?>?customer_id=<?= (int) $booking['customer_id'] ?>" class="rounded-lg border border-green-200 px-3 py-1.5 text-xs font-bold text-green-700 hover:bg-green-50">Message</a>
+                                    <?php endif; ?>
                                 </form>
                             </td>
                         </tr>

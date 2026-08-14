@@ -162,8 +162,11 @@ function provider_get_bookings(mysqli $mysqli, int $provider_id, int $limit = 30
     }
     $join = '';
     if ($customer_id !== null && provider_table_exists($mysqli, 'users')) {
-        $customer_select = "COALESCE(u.full_name, 'Customer') AS customer_name, COALESCE(u.email, '') AS customer_email";
+        $customer_picture = provider_column_exists($mysqli, 'users', 'profile_picture') ? "COALESCE(u.profile_picture, '') AS customer_picture" : "'' AS customer_picture";
+        $customer_select = "b.`{$customer_id}` AS customer_id, COALESCE(u.full_name, 'Customer') AS customer_name, COALESCE(u.email, '') AS customer_email, {$customer_picture}";
         $join = "LEFT JOIN users u ON u.id = b.`{$customer_id}`";
+    } else {
+        $customer_select = "NULL AS customer_id, {$customer_select}";
     }
 
     $stmt = $mysqli->prepare(
@@ -576,15 +579,7 @@ function provider_handle_post(mysqli $mysqli, int $provider_id): void
     }
     if ($action === "delete_service") {
         $sid = (int)($_POST["service_id"] ?? 0);
-        if ($sid > 0) {
-            $stmt = $mysqli->prepare("DELETE FROM services WHERE id = ? AND provider_id = ?");
-            if ($stmt) {
-                $stmt->bind_param("ii", $sid, $provider_id);
-                $stmt->execute();
-                $stmt->close();
-                $_SESSION["success_message"] = "Service deleted.";
-            }
-        }
+        provider_delete_service($mysqli, $provider_id, $sid);
         provider_redirect_back();
     }
 
@@ -636,6 +631,85 @@ function provider_handle_post(mysqli $mysqli, int $provider_id): void
         }
 
         provider_redirect_back();
+    }
+}
+
+function provider_delete_service(mysqli $mysqli, int $provider_id, int $service_id): void
+{
+    if ($service_id <= 0 || !provider_table_exists($mysqli, 'services')) {
+        $_SESSION['error_message'] = 'Service could not be found.';
+        return;
+    }
+
+    $provider_column = provider_first_existing_column($mysqli, 'services', ['provider_id', 'user_id']);
+    if ($provider_column === null) {
+        $_SESSION['error_message'] = 'Service ownership could not be verified.';
+        return;
+    }
+
+    $booking_count = 0;
+    if (provider_table_exists($mysqli, 'bookings') && provider_column_exists($mysqli, 'bookings', 'service_id')) {
+        $stmt = $mysqli->prepare('SELECT COUNT(*) AS total FROM bookings WHERE service_id = ?');
+        if ($stmt) {
+            $stmt->bind_param('i', $service_id);
+            $rows = provider_fetch_all($stmt);
+            $stmt->close();
+            $booking_count = (int)($rows[0]['total'] ?? 0);
+        }
+    }
+
+    if ($booking_count > 0) {
+        $updates = [];
+        if (provider_column_exists($mysqli, 'services', 'status')) {
+            $updates[] = "`status` = 'inactive'";
+        }
+        if (provider_column_exists($mysqli, 'services', 'is_active')) {
+            $updates[] = '`is_active` = 0';
+        }
+
+        if (empty($updates)) {
+            $_SESSION['error_message'] = 'This service has bookings, so it cannot be deleted without losing booking history.';
+            return;
+        }
+
+        $stmt = $mysqli->prepare('UPDATE services SET ' . implode(', ', $updates) . " WHERE id = ? AND `{$provider_column}` = ?");
+        if (!$stmt) {
+            $_SESSION['error_message'] = 'Could not archive this service.';
+            return;
+        }
+
+        $stmt->bind_param('ii', $service_id, $provider_id);
+        $ok = $stmt->execute();
+        $changed = $stmt->affected_rows;
+        $stmt->close();
+
+        if ($ok && $changed > 0) {
+            $_SESSION['success_message'] = 'Service has existing bookings, so it was archived instead of deleted.';
+        } else {
+            $_SESSION['error_message'] = 'Service could not be found or does not belong to your account.';
+        }
+        return;
+    }
+
+    try {
+        $stmt = $mysqli->prepare("DELETE FROM services WHERE id = ? AND `{$provider_column}` = ?");
+        if (!$stmt) {
+            $_SESSION['error_message'] = 'Could not prepare the delete request.';
+            return;
+        }
+
+        $stmt->bind_param('ii', $service_id, $provider_id);
+        $ok = $stmt->execute();
+        $changed = $stmt->affected_rows;
+        $stmt->close();
+
+        if ($ok && $changed > 0) {
+            $_SESSION['success_message'] = 'Service deleted successfully.';
+        } else {
+            $_SESSION['error_message'] = 'Service could not be found or does not belong to your account.';
+        }
+    } catch (Throwable $e) {
+        $_SESSION['error_message'] = 'This service could not be deleted because it is connected to existing records.';
     }
 }
 

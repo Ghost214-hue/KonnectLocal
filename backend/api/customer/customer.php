@@ -145,11 +145,26 @@ function customer_get_bookings(mysqli $mysqli, int $customer_id, int $limit = 30
 
     $time_col = customer_column_exists($mysqli, 'bookings', 'booking_time') ? ', b.booking_time' : ", NULL AS booking_time";
     $created_col = customer_column_exists($mysqli, 'bookings', 'created_at') ? 'b.created_at' : 'b.booking_date';
+    $service_name = "'' AS service_name";
+    $service_join = '';
+    if (customer_table_exists($mysqli, 'services')) {
+        if (customer_column_exists($mysqli, 'services', 'title')) {
+            $service_name = "COALESCE(s.title, '') AS service_name";
+        } elseif (customer_column_exists($mysqli, 'services', 'name')) {
+            $service_name = "COALESCE(s.name, '') AS service_name";
+        } elseif (customer_column_exists($mysqli, 'services', 'service_name')) {
+            $service_name = "COALESCE(s.service_name, '') AS service_name";
+        }
+        $service_join = 'LEFT JOIN services s ON s.id = b.service_id';
+    }
+
     $stmt = $mysqli->prepare(
-        "SELECT b.id, b.booking_date{$time_col}, b.status, b.total_amount, b.payment_status,
-                COALESCE(u.full_name, 'Provider') AS provider_name
+        "SELECT b.id, b.provider_id, b.service_id, b.booking_date{$time_col}, b.status, b.total_amount, b.payment_status,
+                COALESCE(u.full_name, 'Provider') AS provider_name,
+                {$service_name}
          FROM bookings b
          LEFT JOIN users u ON u.id = b.provider_id
+         {$service_join}
          WHERE b.customer_id = ?
          ORDER BY {$created_col} DESC
          LIMIT ?"

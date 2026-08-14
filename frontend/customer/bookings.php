@@ -27,6 +27,7 @@ customer_page_start('My Bookings', 'bookings');
                         <th class="text-left px-5 py-3 font-bold">Date</th>
                         <th class="text-left px-5 py-3 font-bold">Amount</th>
                         <th class="text-left px-5 py-3 font-bold">Status</th>
+                        <th class="text-right px-5 py-3 font-bold">Action</th>
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-white/10">
@@ -49,6 +50,13 @@ customer_page_start('My Bookings', 'bookings');
     ?>
     <span class="pill <?= $pill_class ?>"><?= $status ?></span>
 </td>
+                            <td class="px-5 py-4 text-right">
+                                <?php if (!empty($b['provider_id'])): ?>
+                                    <a href="<?= htmlspecialchars(Router::route('customer.messages')) ?>?provider_id=<?= (int) $b['provider_id'] ?>" class="inline-flex items-center justify-center rounded-lg bg-green-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-green-800">Message</a>
+                                <?php else: ?>
+                                    <span class="text-xs text-gray-400">No provider</span>
+                                <?php endif; ?>
+                            </td>
                         </tr>
                     <?php endforeach; ?>
                 </tbody>

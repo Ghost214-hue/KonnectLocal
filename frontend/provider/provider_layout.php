@@ -23,6 +23,13 @@ function provider_page_start(string $title, string $active_page): void
         <?php unset($_SESSION['success_message']); ?>
     </div>
 <?php endif; ?>
+<?php if (isset($_SESSION['error_message'])): ?>
+    <div class="flex items-center gap-3 bg-gradient-to-r from-red-50 to-rose-50 text-red-800 border border-red-200 rounded-2xl px-5 py-4 mb-6 text-sm font-semibold shadow-sm">
+        <svg class="w-5 h-5 text-red-500 shrink-0" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.28 7.22a.75.75 0 00-1.06 1.06L8.94 10l-1.72 1.72a.75.75 0 101.06 1.06L10 11.06l1.72 1.72a.75.75 0 101.06-1.06L11.06 10l1.72-1.72a.75.75 0 00-1.06-1.06L10 8.94 8.28 7.22z" clip-rule="evenodd"/></svg>
+        <span><?= htmlspecialchars($_SESSION['error_message']) ?></span>
+        <?php unset($_SESSION['error_message']); ?>
+    </div>
+<?php endif; ?>
 <?php
 }
 

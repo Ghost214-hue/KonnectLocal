@@ -206,27 +206,48 @@ function admin_handle_post(mysqli $mysqli, int $admin_id): void
         $user_id = (int)($_POST['user_id'] ?? 0);
         $approve = isset($_POST['approve']);
         if ($user_id > 0) {
-            // update verifications table if exists
+            $status = $approve ? 'approved' : 'rejected';
+
+            // Keep the verifications table in sync if it exists. Some pending
+            // items (the "profile" fallback ones sourced straight from users)
+            // have no row here yet — a blind UPDATE would silently affect 0
+            // rows, so check first and insert if needed.
             if ($mysqli->query("SHOW TABLES LIKE 'verifications'")->num_rows > 0) {
-                $status = $approve ? 'approved' : 'rejected';
-                $stmt = $mysqli->prepare('UPDATE verifications SET status = ? WHERE user_id = ?');
-                if ($stmt) {
+                $check = $mysqli->prepare('SELECT id FROM verifications WHERE user_id = ? LIMIT 1');
+                $check->bind_param('i', $user_id);
+                $check->execute();
+                $has_row = $check->get_result()->num_rows > 0;
+                $check->close();
+
+                if ($has_row) {
+                    $stmt = $mysqli->prepare('UPDATE verifications SET status = ? WHERE user_id = ?');
                     $stmt->bind_param('si', $status, $user_id);
-                    $stmt->execute();
-                    $stmt->close();
-                    $_SESSION['success_message'] = 'Verification updated.';
+                } else {
+                    $stmt = $mysqli->prepare("INSERT INTO verifications (user_id, type, status, documents) VALUES (?, 'profile', ?, '[]')");
+                    $stmt->bind_param('is', $user_id, $status);
                 }
-            } else {
-                // fallback: set is_verified on users
-                $isv = $approve ? 1 : 0;
-                $stmt = $mysqli->prepare('UPDATE users SET is_verified = ? WHERE id = ?');
                 if ($stmt) {
-                    $stmt->bind_param('ii', $isv, $user_id);
                     $stmt->execute();
                     $stmt->close();
-                    $_SESSION['success_message'] = 'User verification updated.';
                 }
             }
+
+            // Always sync the flag that the "profile" fallback query actually
+            // filters on (see admin_get_verification_queue step 3). Without
+            // this, profile-sourced items keep reappearing as pending no
+            // matter how many times they're approved.
+            $colres = $mysqli->query("SHOW COLUMNS FROM `users` LIKE 'is_verified'");
+            if ($colres && $colres->num_rows > 0) {
+                $isv = $approve ? 1 : 0;
+                $stmt2 = $mysqli->prepare('UPDATE users SET is_verified = ? WHERE id = ?');
+                if ($stmt2) {
+                    $stmt2->bind_param('ii', $isv, $user_id);
+                    $stmt2->execute();
+                    $stmt2->close();
+                }
+            }
+
+            $_SESSION['success_message'] = $approve ? 'Provider verified.' : 'Provider rejected.';
         }
     }
 

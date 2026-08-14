@@ -160,7 +160,7 @@ provider_page_start('Provider Services', 'services');
                     </div>
                     <div class="flex gap-2">
                         <button onclick="openEditModal(<?= $sid ?>, '<?= htmlspecialchars(addslashes($name)) ?>', '<?= htmlspecialchars(addslashes($category)) ?>', '<?= htmlspecialchars(addslashes($price)) ?>', '<?= htmlspecialchars(addslashes($description)) ?>')" class="flex-1 px-3 py-2.5 text-sm font-semibold text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50 transition cursor-pointer">✏️ Edit</button>
-                        <form method="post" onsubmit="return confirm('Delete this service?')" class="flex-1">
+                        <form method="post" onsubmit="return confirm('Remove this service? Services with booking history will be archived instead.')" class="flex-1">
                             <input type="hidden" name="action" value="delete_service">
                             <input type="hidden" name="service_id" value="<?= $sid ?>">
                             <button type="submit" class="w-full px-3 py-2.5 text-sm font-semibold text-red-600 border border-red-200 rounded-lg hover:bg-red-50 transition cursor-pointer">🗑 Delete</button>

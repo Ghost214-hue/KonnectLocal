@@ -11,6 +11,21 @@ $queue = admin_get_verification_queue($mysqli, 100);
 $verifications = array_filter($queue, fn($i) => $i['source'] === 'verification' || $i['source'] === 'user');
 $pending_services = array_filter($queue, fn($i) => $i['source'] === 'service');
 
+/**
+ * Normalize a stored document reference into a browser-loadable URL.
+ * Some rows store a full root-relative path (from provider_verification.php's
+ * uploader), others store only a bare filename — this makes both work and
+ * fixes the "Object not found" 404 on the raw filename case.
+ */
+function kl_doc_url(string $doc): string {
+    $doc = trim($doc);
+    if ($doc === '') return '';
+    if (preg_match('#^https?://#i', $doc)) return $doc;   // already absolute
+    if ($doc[0] === '/') return $doc;                      // already root-relative
+    // bare filename fallback — assume it lives in the verification uploads folder
+    return '/KonnectLocal/frontend/assets/uploads/verification/' . ltrim($doc, '/');
+}
+
 admin_page_start('Verification Queue', 'verification');
 ?>
 <div class="mb-8">
@@ -84,7 +99,7 @@ admin_page_start('Verification Queue', 'verification');
                                         <p class="text-xs font-semibold text-gray-700 mb-2">Verification Documents (<?= count($docs) ?>)</p>
                                         <div class="flex flex-wrap gap-2">
                                             <?php foreach ($docs as $doc): ?>
-                                                <a href="<?= htmlspecialchars($doc) ?>" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 bg-white text-blue-700 rounded-lg border border-blue-200 hover:bg-blue-100 transition">View Document</a>
+                                                <a href="<?= htmlspecialchars(kl_doc_url($doc)) ?>" target="_blank" rel="noopener" class="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 bg-white text-blue-700 rounded-lg border border-blue-200 hover:bg-blue-100 transition">View Document</a>
                                             <?php endforeach; ?>
                                         </div>
                                     </div>
@@ -170,7 +185,7 @@ admin_page_start('Verification Queue', 'verification');
                                         <p class="text-xs font-semibold text-gray-700 mb-1.5">Verification Documents (<?= count($docs) ?>)</p>
                                         <div class="flex flex-wrap gap-1.5">
                                             <?php foreach ($docs as $doc): ?>
-                                                <a href="<?= htmlspecialchars($doc) ?>" target="_blank" rel="noopener" class="text-xs font-semibold px-2.5 py-1 bg-white text-blue-700 rounded-lg border border-blue-200 hover:bg-blue-100 transition">View Document</a>
+                                                <a href="<?= htmlspecialchars(kl_doc_url($doc)) ?>" target="_blank" rel="noopener" class="text-xs font-semibold px-2.5 py-1 bg-white text-blue-700 rounded-lg border border-blue-200 hover:bg-blue-100 transition">View Document</a>
                                             <?php endforeach; ?>
                                         </div>
                                     </div>
